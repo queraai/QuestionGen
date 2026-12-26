@@ -14,6 +14,7 @@ import { useExamCountdown } from '../../hooks/useExamCountdown';
 import { ConfirmSubmitModal } from '../../components/attempts/ConfirmSubmitModal';
 import { useOfflineExamSync } from '../../hooks/useOfflineExamSync';
 import { MathText } from '../../components/ui/MathText';
+import { extractApiErrorMessage } from '../../utils/errorUtils';
 
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -159,7 +160,7 @@ const TestAttemptPageDesktop: React.FC = () => {
           setIsExpired(true);
         }
         setErrorMessage(
-          detail || JSON.stringify(err.response?.data) || 'Failed to start or resume test attempt.'
+          extractApiErrorMessage(err, 'Failed to start or resume test attempt.')
         );
       } finally {
         setIsLoading(false);
@@ -299,7 +300,7 @@ const TestAttemptPageDesktop: React.FC = () => {
         navigate(`/attempts/${attemptData.attempt_id}/result`);
         return;
       }
-      const errDetail = detail || JSON.stringify(err.response?.data) || 'Failed to submit test attempt.';
+      const errDetail = extractApiErrorMessage(err, 'Failed to submit test attempt.');
       setErrorMessage(errDetail);
       toast.error(errDetail);
       setIsSubmitting(false);

@@ -726,16 +726,26 @@ export type GradingSourceType =
   | 'MANUAL_PENDING'
   | string;
 
+export interface AttemptQuestionDiagram {
+  image_url?: string;
+  title?: string;
+  caption?: string;
+  figure_id?: string;
+}
+
 export interface StudentResultAnswerItem {
   question_id: number;
   question_text: string;
   question_type: string;
   max_marks: number;
+  options?: Record<string, string> | null;
+  diagram?: AttemptQuestionDiagram | null;
+  case_study_passage?: string;
   student_response: string;
   is_correct: boolean | null;
   marks_awarded: number | null;
   pending_manual_review: boolean;
-  correct_answer?: string;
+  correct_answer?: string | Record<string, any>;
   grading_source?: GradingSourceType;
   ai_confidence?: number | null;
   ai_feedback?: string;
@@ -819,8 +829,10 @@ export interface TeacherAttemptAnswerItem {
   question_type: string;
   max_marks: number;
   student_response: string;
-  correct_answer?: string;
+  correct_answer?: string | Record<string, any>;
   options?: Record<string, string> | null;
+  diagram?: AttemptQuestionDiagram | null;
+  case_study_passage?: string;
   is_correct: boolean | null;
   marks_awarded: number | null;
   needs_grading?: boolean;

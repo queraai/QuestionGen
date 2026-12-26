@@ -225,7 +225,7 @@ def evaluate_student_progression(attempt_or_id: Attempt | int) -> Optional[Dict[
     """
     att_id = attempt_or_id.pk if isinstance(attempt_or_id, Attempt) else int(attempt_or_id)
     attempt = (
-        Attempt.objects.select_for_update()
+        Attempt.objects.select_for_update(of=("self",))
         .select_related(
             "student",
             "student__school",
@@ -243,7 +243,11 @@ def evaluate_student_progression(attempt_or_id: Attempt | int) -> Optional[Dict[
     if not attempt or attempt.status != AttemptStatus.EVALUATED or attempt.progression_evaluated:
         return getattr(attempt, "progression_outcome", None) or None
 
-    student = User.objects.select_for_update().select_related("school", "class_section").get(pk=attempt.student_id)
+    student = (
+        User.objects.select_for_update(of=("self",))
+        .select_related("school", "class_section")
+        .get(pk=attempt.student_id)
+    )
     policy = ProgressionPolicy.for_student(student)
 
     max_score = float(attempt.max_score or 0)
@@ -710,7 +714,11 @@ def apply_tier_request_decision(
     Finalize a TierRequest by either APPROVING (moving student to ANY teacher-chosen
     tier 1..10 for that subject) or REJECTING (with a custom cooldown period in days).
     """
-    req = TierRequest.objects.select_for_update().select_related("student").get(pk=tier_request.pk)
+    req = (
+        TierRequest.objects.select_for_update(of=("self",))
+        .select_related("student")
+        .get(pk=tier_request.pk)
+    )
     now = timezone.now()
     student = req.student
     subject_tier = get_or_create_student_subject_tier(student, req.subject)

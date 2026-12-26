@@ -3,6 +3,12 @@ import { useParams, Link } from 'react-router-dom';
 import { FileDown, Loader2 } from 'lucide-react';
 import { attemptsApi } from '../../api/attempts';
 import { AIGradeMetaBanner } from '../../components/attempts/AIGradeMetaBanner';
+import {
+  AttemptQuestionPrompt,
+  SolutionKeyReference,
+} from '../../components/attempts/AttemptQuestionContent';
+import { MathText } from '../../components/ui/MathText';
+import { isRtlText } from '../../utils/academicText';
 import type { StudentAttemptResult } from '../../types';
 import { useBreakpoint } from '../../hooks/useBreakpoint';
 import { ResultPageTablet } from '../tablet/attempts/ResultPageTablet';
@@ -257,17 +263,29 @@ const ResultPageDesktop: React.FC = () => {
                       </div>
                     </div>
 
-                    <p className="font-body text-sm font-medium text-ink leading-relaxed">
-                      {a.question_text}
-                    </p>
+                    <AttemptQuestionPrompt
+                      questionText={a.question_text || ''}
+                      caseStudyPassage={a.case_study_passage}
+                      diagram={a.diagram}
+                      options={a.options}
+                      studentResponse={a.student_response}
+                      correctAnswer={a.correct_answer}
+                      questionType={a.question_type}
+                      revealCorrectOption={a.correct_answer !== undefined && a.correct_answer !== null}
+                    />
 
                     <div className="p-3 rounded-card bg-bg border border-border text-xs space-y-1">
                       <span className="font-mono uppercase text-[10px] tracking-wider text-ink/50 font-semibold block">
                         Your Submitted Response:
                       </span>
-                      <div className="font-body text-ink">
+                      <div
+                        className={`font-body text-ink leading-relaxed break-words [overflow-wrap:anywhere] ${
+                          isRtlText(a.student_response) ? 'text-right' : ''
+                        }`}
+                        dir={isRtlText(a.student_response) ? 'rtl' : 'ltr'}
+                      >
                         {a.student_response ? (
-                          <span>{a.student_response}</span>
+                          <MathText text={a.student_response} as="div" dir={isRtlText(a.student_response) ? 'rtl' : 'ltr'} />
                         ) : (
                           <span className="italic text-ink/40">No response provided</span>
                         )}
@@ -281,14 +299,16 @@ const ResultPageDesktop: React.FC = () => {
                       teacherOverridden={a.teacher_overridden}
                     />
 
-                    {a.correct_answer && (
+                    {a.correct_answer !== undefined && a.correct_answer !== null && (
                       <div className="p-3 rounded-card bg-forest/5 border border-forest/20 text-xs space-y-1">
                         <span className="font-mono uppercase text-[10px] tracking-wider text-forest font-semibold block">
                           Official Reference Answer:
                         </span>
-                        <div className="font-mono text-forest font-medium">
-                          {a.correct_answer}
-                        </div>
+                        <SolutionKeyReference
+                          correctAnswer={a.correct_answer}
+                          questionType={a.question_type}
+                          options={a.options}
+                        />
                       </div>
                     )}
                   </div>

@@ -2,6 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { attemptsApi } from '../../../api/attempts';
 import { AIGradeMetaBanner } from '../../../components/attempts/AIGradeMetaBanner';
+import {
+  AttemptQuestionPrompt,
+  SolutionKeyReference,
+} from '../../../components/attempts/AttemptQuestionContent';
+import { MathText } from '../../../components/ui/MathText';
+import { isRtlText } from '../../../utils/academicText';
 import type { StudentAttemptResult } from '../../../types';
 import { Clock, ArrowLeft, FileDown, Loader2 } from 'lucide-react';
 import { SkeletonScorecard } from '../../../components/ui/skeleton';
@@ -194,19 +200,38 @@ export const ResultPageMobile: React.FC = () => {
                 </div>
               </div>
 
-              {/* Prompt */}
-              <p className="text-xs text-ink font-heading font-semibold leading-relaxed">
-                {ans.question_text}
-              </p>
+              {/* Prompt, passage, diagram & options */}
+              <AttemptQuestionPrompt
+                questionText={ans.question_text || ''}
+                caseStudyPassage={ans.case_study_passage}
+                diagram={ans.diagram}
+                options={ans.options}
+                studentResponse={ans.student_response}
+                correctAnswer={ans.correct_answer}
+                questionType={ans.question_type}
+                compact
+                revealCorrectOption={ans.correct_answer !== undefined && ans.correct_answer !== null}
+              />
 
               {/* Student Response */}
               <div className="p-2.5 rounded-card bg-bg border border-border space-y-1 text-xs">
                 <span className="text-[10px] font-mono text-ink/50 uppercase block">
                   Your Answer:
                 </span>
-                <p className="text-ink font-mono text-[11px] whitespace-pre-wrap">
-                  {ans.student_response || '(No response provided)'}
-                </p>
+                {ans.student_response ? (
+                  <div
+                    className={`text-ink font-body text-xs leading-relaxed break-words [overflow-wrap:anywhere] ${
+                      isRtlText(ans.student_response) ? 'text-right' : ''
+                    }`}
+                    dir={isRtlText(ans.student_response) ? 'rtl' : 'ltr'}
+                  >
+                    <MathText text={ans.student_response} as="div" dir={isRtlText(ans.student_response) ? 'rtl' : 'ltr'} />
+                  </div>
+                ) : (
+                  <div className="text-[11px] italic text-ink/40 font-mono">
+                    (No response provided)
+                  </div>
+                )}
               </div>
 
               <AIGradeMetaBanner
@@ -217,14 +242,17 @@ export const ResultPageMobile: React.FC = () => {
               />
 
               {/* Model Answer (if revealed) */}
-              {ans.correct_answer && (
+              {ans.correct_answer !== undefined && ans.correct_answer !== null && (
                 <div className="p-2.5 rounded-card bg-forest/5 border border-forest/20 space-y-1 text-xs">
                   <span className="text-[10px] font-mono text-forest uppercase font-bold block">
                     Expected / Model Answer:
                   </span>
-                  <p className="text-forest text-[11px] font-mono whitespace-pre-wrap">
-                    {ans.correct_answer}
-                  </p>
+                  <SolutionKeyReference
+                    correctAnswer={ans.correct_answer}
+                    questionType={ans.question_type}
+                    options={ans.options}
+                    compact
+                  />
                 </div>
               )}
             </div>

@@ -10,6 +10,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { GradingSourceType, RubricCriterionItem } from '../../types';
+import { MathText } from '../ui/MathText';
 
 interface AIGradeMetaBannerProps {
   gradingSource?: GradingSourceType;
@@ -128,17 +129,21 @@ export const AIGradeMetaBanner: React.FC<AIGradeMetaBannerProps> = ({
       </div>
 
       {aiFeedback && (
-        <p className="text-[11px] leading-relaxed text-ink/75">{aiFeedback}</p>
+        <div className="text-[11px] leading-relaxed text-ink/75 break-words [overflow-wrap:anywhere]">
+          <MathText text={aiFeedback} as="div" />
+        </div>
       )}
 
       {expanded && hasRubric && (
         <div className="pt-2 border-t border-border/60 space-y-1.5">
           {rubricBreakdown!.map((c, idx) => (
             <div key={idx} className="flex items-start justify-between gap-3 text-[11px]">
-              <div className="flex-1 min-w-0">
-                <span className="font-semibold text-ink">{c.label}</span>
+              <div className="flex-1 min-w-0 break-words [overflow-wrap:anywhere]">
+                <MathText text={c.label} as="span" className="font-semibold text-ink" />
                 {c.evidence_quote && (
-                  <p className="text-ink/55 italic truncate">&ldquo;{c.evidence_quote}&rdquo;</p>
+                  <div className="text-ink/55 italic mt-0.5">
+                    &ldquo;<MathText text={c.evidence_quote} as="span" />&rdquo;
+                  </div>
                 )}
               </div>
               <span className="font-mono font-semibold text-forest shrink-0">

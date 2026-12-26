@@ -10,6 +10,7 @@ import { ConfirmSubmitModal } from '../../../components/attempts/ConfirmSubmitMo
 import { useOfflineExamSync } from '../../../hooks/useOfflineExamSync';
 import { MathText } from '../../../components/ui/MathText';
 import { SkeletonExamEnvironment } from '../../../components/ui/skeleton';
+import { extractApiErrorMessage } from '../../../utils/errorUtils';
 
 type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -148,7 +149,7 @@ export const TestAttemptPageTablet: React.FC = () => {
           setIsExpired(true);
         }
         setErrorMessage(
-          detail || JSON.stringify(err.response?.data) || 'Failed to start or resume test attempt.'
+          extractApiErrorMessage(err, 'Failed to start or resume test attempt.')
         );
       } finally {
         setIsLoading(false);
@@ -226,7 +227,7 @@ export const TestAttemptPageTablet: React.FC = () => {
         return;
       }
       setErrorMessage(
-        detail || JSON.stringify(err.response?.data) || 'Failed to submit test attempt.'
+        extractApiErrorMessage(err, 'Failed to submit test attempt.')
       );
       setIsSubmitting(false);
       setShowConfirmModal(false);

@@ -119,6 +119,17 @@ class AttemptSubmitResponseSerializer(serializers.ModelSerializer):
         )
 
 
+def _extract_snapshot_diagram(snap: dict[str, Any]) -> dict[str, Any] | None:
+    """Return diagram metadata dict from a question snapshot, supporting both structured and legacy shapes."""
+    diag = snap.get("diagram")
+    if isinstance(diag, dict) and (diag.get("image_url") or diag.get("title") or diag.get("caption")):
+        return diag
+    diag_url = snap.get("diagram_url")
+    if isinstance(diag_url, str) and diag_url.strip():
+        return {"image_url": diag_url.strip(), "title": snap.get("diagram_title") or ""}
+    return None
+
+
 class StudentAttemptResultSerializer(serializers.ModelSerializer):
     paper_title = serializers.CharField(source="delivery.paper_version.paper.title", read_only=True)
     score = serializers.SerializerMethodField()
@@ -172,6 +183,9 @@ class StudentAttemptResultSerializer(serializers.ModelSerializer):
                 "question_text": snap.get("question_text"),
                 "question_type": q_type,
                 "max_marks": float(snap.get("marks", 0)),
+                "options": snap.get("options"),
+                "diagram": _extract_snapshot_diagram(snap),
+                "case_study_passage": snap.get("case_study_passage") or "",
                 "student_response": ans.student_response,
                 "is_correct": None if is_pending else ans.is_correct,
                 "marks_awarded": None if is_pending else (float(ans.marks_awarded) if ans.marks_awarded is not None else None),
@@ -217,6 +231,8 @@ class TeacherAttemptResultSerializer(StudentAttemptResultSerializer):
                 "student_response": ans.student_response,
                 "correct_answer": snap.get("correct_answer"),
                 "options": snap.get("options"),
+                "diagram": _extract_snapshot_diagram(snap),
+                "case_study_passage": snap.get("case_study_passage") or "",
                 "is_correct": ans.is_correct,
                 "marks_awarded": float(ans.marks_awarded) if ans.marks_awarded is not None else None,
                 "negative_deduction": float(ans.negative_deduction or 0),

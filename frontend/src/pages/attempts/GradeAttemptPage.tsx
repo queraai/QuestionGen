@@ -2,7 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { attemptsApi } from '../../api/attempts';
 import { AIGradeMetaBanner } from '../../components/attempts/AIGradeMetaBanner';
+import {
+  AttemptQuestionPrompt,
+  SolutionKeyReference,
+} from '../../components/attempts/AttemptQuestionContent';
 import { MathText } from '../../components/ui/MathText';
+import { isRtlText } from '../../utils/academicText';
 import { useAuth } from '../../auth/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import type { TeacherAttemptDetail, TeacherAttemptAnswerItem } from '../../types';
@@ -376,10 +381,17 @@ const GradeAttemptPageDesktop: React.FC = () => {
                 </div>
               </div>
 
-              {/* Question Prompt */}
-              <p className="font-body text-sm sm:text-base font-medium text-ink leading-relaxed">
-                <MathText text={ans.question_text || ''} />
-              </p>
+              {/* Question Prompt, Case Study Passage, Diagram & MCQ Options */}
+              <AttemptQuestionPrompt
+                questionText={ans.question_text || ''}
+                caseStudyPassage={ans.case_study_passage}
+                diagram={ans.diagram}
+                options={ans.options}
+                studentResponse={ans.student_response}
+                correctAnswer={ans.correct_answer}
+                questionType={ans.question_type}
+                revealCorrectOption
+              />
 
               {/* ── VISUALLY DOMINANT: STUDENT'S SUBMITTED RESPONSE ── */}
               <div className="bg-bg border-2 border-border/80 rounded-card p-5 space-y-2">
@@ -389,8 +401,13 @@ const GradeAttemptPageDesktop: React.FC = () => {
                 </div>
 
                 {ans.student_response ? (
-                  <div className="font-mono text-sm sm:text-base font-semibold text-ink whitespace-pre-wrap leading-relaxed">
-                    <MathText text={ans.student_response} />
+                  <div
+                    className={`font-body text-sm sm:text-base font-medium text-ink leading-relaxed break-words [overflow-wrap:anywhere] ${
+                      isRtlText(ans.student_response) ? 'text-right' : ''
+                    }`}
+                    dir={isRtlText(ans.student_response) ? 'rtl' : 'ltr'}
+                  >
+                    <MathText text={ans.student_response} as="div" dir={isRtlText(ans.student_response) ? 'rtl' : 'ltr'} />
                   </div>
                 ) : (
                   <div className="text-xs italic text-ink/40 font-mono">
@@ -415,11 +432,11 @@ const GradeAttemptPageDesktop: React.FC = () => {
                   <span className="font-mono uppercase text-[10px] tracking-wider font-semibold block">
                     Solution Key Reference:
                   </span>
-                  <div className="font-mono font-medium">
-                    {typeof ans.correct_answer === 'object'
-                      ? JSON.stringify(ans.correct_answer)
-                      : <MathText text={String(ans.correct_answer)} />}
-                  </div>
+                  <SolutionKeyReference
+                    correctAnswer={ans.correct_answer}
+                    questionType={ans.question_type}
+                    options={ans.options}
+                  />
                 </div>
               )}
 

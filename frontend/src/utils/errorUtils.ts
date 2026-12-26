@@ -18,9 +18,16 @@ export function extractApiErrorMessage(err: any, fallback: string = 'An unexpect
     return fallback;
   }
 
-  // If response data is already a string
+  // If response data is already a string (never dump raw HTML error pages into toasts)
   if (typeof data === 'string') {
-    return data;
+    const trimmed = data.trim();
+    if (/^<!doctype\s+html/i.test(trimmed) || /^<html[\s>]/i.test(trimmed)) {
+      const status = err.response?.status;
+      return status
+        ? `Server error (${status}). Please try again in a moment.`
+        : fallback;
+    }
+    return trimmed || fallback;
   }
 
   // Detail / error message field
