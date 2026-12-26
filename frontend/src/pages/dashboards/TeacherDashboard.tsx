@@ -165,10 +165,15 @@ const TeacherDashboardDesktop: React.FC = () => {
     return filteredPapers.slice(start, start + PAPERS_PER_PAGE);
   }, [filteredPapers, papersPage]);
 
+  const groupedDeliveries = React.useMemo(
+    () => groupDeliveriesByBatch(filteredDeliveries),
+    [filteredDeliveries]
+  );
+
   const paginatedDeliveries = React.useMemo(() => {
     const start = (deliveriesPage - 1) * DELIVERIES_PER_PAGE;
-    return filteredDeliveries.slice(start, start + DELIVERIES_PER_PAGE);
-  }, [filteredDeliveries, deliveriesPage]);
+    return groupedDeliveries.slice(start, start + DELIVERIES_PER_PAGE);
+  }, [groupedDeliveries, deliveriesPage]);
 
   const paginatedStudents = React.useMemo(() => {
     const start = (studentsPage - 1) * STUDENTS_PER_PAGE;
@@ -181,9 +186,9 @@ const TeacherDashboardDesktop: React.FC = () => {
   }, [filteredPapers.length, papersPage]);
 
   useEffect(() => {
-    const maxPage = Math.max(1, Math.ceil(filteredDeliveries.length / DELIVERIES_PER_PAGE));
+    const maxPage = Math.max(1, Math.ceil(groupedDeliveries.length / DELIVERIES_PER_PAGE));
     if (deliveriesPage > maxPage) setDeliveriesPage(1);
-  }, [filteredDeliveries.length, deliveriesPage]);
+  }, [groupedDeliveries.length, deliveriesPage]);
 
   useEffect(() => {
     const maxPage = Math.max(1, Math.ceil(filteredStudents.length / STUDENTS_PER_PAGE));
@@ -600,7 +605,7 @@ const TeacherDashboardDesktop: React.FC = () => {
                 )}
               </button>
               <span className="pill pill-ember text-xs">
-                {filteredDeliveries.length !== deliveries.length ? `${filteredDeliveries.length} of ${deliveries.length}` : `${deliveries.length}`} Deliveries
+                {groupedDeliveries.length} {groupedDeliveries.length === 1 ? 'Exam' : 'Exams'}
               </span>
             </div>
           </div>
@@ -699,7 +704,7 @@ const TeacherDashboardDesktop: React.FC = () => {
 
           {!isLoadingDeliveries && !deliveriesError && filteredDeliveries.length > 0 && (
             <div className="space-y-3">
-              {groupDeliveriesByBatch(paginatedDeliveries).map((d, idx) => (
+              {paginatedDeliveries.map((d, idx) => (
                 <div
                   key={d.batch_id ? `batch-${d.batch_id}` : d.id}
                   style={getStaggerDelay(idx)}
@@ -778,7 +783,7 @@ const TeacherDashboardDesktop: React.FC = () => {
 
           <Pagination
             currentPage={deliveriesPage}
-            totalCount={filteredDeliveries.length}
+            totalCount={groupedDeliveries.length}
             pageSize={DELIVERIES_PER_PAGE}
             onPageChange={setDeliveriesPage}
             itemName="deliveries"
