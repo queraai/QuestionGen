@@ -8,7 +8,8 @@ import { EditSchoolModal } from '../../../components/schools/EditSchoolModal';
 import { CreateUserDrawer } from '../../../components/users/CreateUserDrawer';
 import { UpdateUserModal } from '../../../components/users/UpdateUserModal';
 import { BulkImportModal } from '../../../components/schools/BulkImportModal';
-import { Edit2, Building2, Search, Loader2, X, FileSpreadsheet, ShieldAlert, Users as UsersIcon, UserPlus, Cpu, Gauge } from 'lucide-react';
+import { SchoolFeaturePolicyModal } from '../../../components/schools/SchoolFeaturePolicyModal';
+import { Edit2, Building2, Search, Loader2, X, FileSpreadsheet, ShieldAlert, Users as UsersIcon, UserPlus, Cpu, Gauge, SlidersHorizontal } from 'lucide-react';
 import type { User, School, UserStats } from '../../../types';
 import { Pagination } from '../../../components/ui/pagination';
 import { SkeletonRoleDeck, SkeletonRoster, Skeleton } from '../../../components/ui/skeleton';
@@ -39,6 +40,7 @@ export const SuperAdminDashboardTablet: React.FC = () => {
   const [createUserProfile, setCreateUserProfile] = useState<'qbm' | 'teacher' | null>(null);
   const [editUserId, setEditUserId] = useState<number | null>(null);
   const [bulkImportSchool, setBulkImportSchool] = useState<School | null>(null);
+  const [featurePolicySchool, setFeaturePolicySchool] = useState<School | null>(null);
 
   // Debounce search query (400ms pause)
   useEffect(() => {
@@ -332,6 +334,14 @@ export const SuperAdminDashboardTablet: React.FC = () => {
                       </button>
                       <button
                         type="button"
+                        onClick={() => setFeaturePolicySchool(s)}
+                        className="p-1 rounded-sm text-ink/60 hover:text-ember hover:bg-ember/10 transition-colors cursor-pointer"
+                        title="School Feature Controls (Upload Material & Exam Security)"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5 text-ember" />
+                      </button>
+                      <button
+                        type="button"
                         id={`tablet-edit-school-${s.id}`}
                         onClick={() => setEditingSchool(s)}
                         className="p-1 rounded-sm text-ink/60 hover:text-forest hover:bg-forest/10 transition-colors cursor-pointer"
@@ -556,6 +566,13 @@ export const SuperAdminDashboardTablet: React.FC = () => {
         isOpen={editUserId !== null}
         onClose={() => setEditUserId(null)}
         onUserUpdated={() => fetchData()}
+      />
+
+      <SchoolFeaturePolicyModal
+        isOpen={featurePolicySchool !== null}
+        onClose={() => setFeaturePolicySchool(null)}
+        schoolId={featurePolicySchool?.id}
+        schoolName={featurePolicySchool?.name}
       />
 
       <BulkImportModal

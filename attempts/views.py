@@ -884,6 +884,17 @@ class AttemptProctoringWarningView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        # Silently ignore proctoring events when Super Admin disabled exam security for this school (testing mode)
+        student_school_id = getattr(attempt.student, "school_id", None)
+        if student_school_id:
+            from schools.models import School
+            cfg = School.objects.filter(pk=student_school_id).values_list("config", flat=True).first()
+            if isinstance(cfg, dict) and cfg.get("exam_security_enabled", True) is False:
+                return Response(
+                    {"warning_count": attempt.warning_count, "auto_submitted": False},
+                    status=status.HTTP_200_OK,
+                )
+
         event_type = request.data.get("event_type", "TAB_SWITCH")
         details = request.data.get("details", "Student switched tab or window lost focus.")
 

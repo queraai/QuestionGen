@@ -38,13 +38,14 @@ from .services import IngestionService
 
 
 def user_can_upload_material(user) -> bool:
-    """Returns True if the user is authorized by Super Admin to upload study material."""
-    return (
-        user.is_superuser
-        or not user.school_id
-        or user.has_capability("CREATE_SCHOOL")
-        or user.has_capability("UPLOAD_STUDY_MATERIAL")
-    )
+    """Returns True if the user is authorized by Super Admin and school feature policy to upload study material."""
+    if user.is_superuser or user.has_capability("CREATE_SCHOOL"):
+        return True
+    if user.school_id and user.school:
+        cfg = user.school.config or {}
+        if cfg.get("upload_material_enabled", True) is False:
+            return False
+    return not user.school_id or user.has_capability("UPLOAD_STUDY_MATERIAL")
 
 
 def is_super_admin(user) -> bool:

@@ -148,6 +148,7 @@ class UserSerializer(serializers.ModelSerializer):
     school_pyq_analysis_enabled = serializers.BooleanField(
         source="school.pyq_analysis_enabled", read_only=True, default=False
     )
+    school_upload_material_enabled = serializers.SerializerMethodField()
     school_board = serializers.SerializerMethodField()
     school_curriculum = serializers.SerializerMethodField()
     proficiency_label = serializers.CharField(read_only=True)
@@ -170,6 +171,7 @@ class UserSerializer(serializers.ModelSerializer):
             "school_curriculum",
             "school_validation_workflow_enabled",
             "school_pyq_analysis_enabled",
+            "school_upload_material_enabled",
             "class_section",
             "class_section_name",
             "managed_class_ids",
@@ -237,6 +239,14 @@ class UserSerializer(serializers.ModelSerializer):
         if obj.school and isinstance(obj.school.config, dict):
             return obj.school.config.get("curriculum", "") or ""
         return ""
+
+    def get_school_upload_material_enabled(self, obj) -> bool:
+        if obj.is_superuser or obj.has_capability("CREATE_SCHOOL"):
+            return True
+        if obj.school_id and obj.school:
+            cfg = obj.school.config or {}
+            return bool(cfg.get("upload_material_enabled", True))
+        return True
 
     def get_capabilities(self, obj):
         caps = obj.user_capabilities.select_related("capability").all()

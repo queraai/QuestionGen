@@ -26,7 +26,9 @@ export const MobileLayout: React.FC<{ children?: React.ReactNode }> = ({ childre
   const isTeacher = hasCapability('CREATE_PAPER') && !isSuperAdmin && !isSchoolAdmin;
   const isStudent = hasCapability('ATTEMPT_TEST') && !isTeacher && !isSchoolAdmin && !isSuperAdmin;
   const isQBM = (hasCapability('INGEST_GLOBAL_QUESTIONS') || hasCapability('DATA_ENTRY_OPERATOR') || hasCapability('VALIDATOR')) && !isSuperAdmin;
-  const canUploadMaterial = hasCapability('UPLOAD_STUDY_MATERIAL') || isSuperAdmin;
+  const canUploadMaterial =
+    isSuperAdmin ||
+    (hasCapability('UPLOAD_STUDY_MATERIAL') && user?.school_upload_material_enabled !== false);
   const canAccessPyq =
     isSuperAdmin ||
     (Boolean(user?.school_pyq_analysis_enabled) &&

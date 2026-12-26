@@ -445,6 +445,54 @@ class SchoolViewSet(viewsets.ModelViewSet):
 
         return Response(build_response())
 
+    @action(detail=True, methods=["get", "post"], url_path="feature-policy")
+    def feature_policy(self, request, pk=None):
+        """
+        GET/POST /api/schools/{id}/feature-policy/
+        Super Admin-only per-school controls:
+          - upload_material_enabled (default True): when False, hides & blocks Upload Material for whole school.
+          - exam_security_enabled (default True): when False, silently disables exam proctoring/restrictions for testing.
+        """
+        if not (request.user.is_superuser or request.user.has_capability("CREATE_SCHOOL")):
+            return Response(
+                {"detail": "Only Super Admin can modify school feature policies."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        school = self.get_object()
+        config = dict(school.config or {})
+
+        if request.method == "POST":
+            changed = {}
+            if "upload_material_enabled" in request.data:
+                val = bool(request.data.get("upload_material_enabled"))
+                config["upload_material_enabled"] = val
+                changed["upload_material_enabled"] = val
+            if "exam_security_enabled" in request.data:
+                val = bool(request.data.get("exam_security_enabled"))
+                config["exam_security_enabled"] = val
+                changed["exam_security_enabled"] = val
+
+            if changed:
+                school.config = config
+                school.save(update_fields=["config"])
+                log_action(
+                    request.user,
+                    "school.feature_policy.updated",
+                    school,
+                    metadata={"school_id": school.id, **changed},
+                )
+
+        return Response(
+            {
+                "school_id": school.id,
+                "school_name": school.name,
+                "upload_material_enabled": bool(config.get("upload_material_enabled", True)),
+                "exam_security_enabled": bool(config.get("exam_security_enabled", True)),
+            },
+            status=status.HTTP_200_OK,
+        )
+
 
 class ClassSectionViewSet(viewsets.ModelViewSet):
     """

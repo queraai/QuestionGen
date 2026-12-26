@@ -121,6 +121,7 @@ export interface StudentProgressionHistoryResponse {
     max_score: number;
     percentage: number;
     warning_count: number;
+  exam_security_enabled?: boolean;
     submitted_at: string | null;
     progression_outcome: Partial<ProgressionOutcome>;
   }>;
@@ -141,6 +142,7 @@ export interface User {
   school_curriculum?: string;
   school_validation_workflow_enabled?: boolean;
   school_pyq_analysis_enabled?: boolean;
+  school_upload_material_enabled?: boolean;
   class_section?: number | null;
   class_section_name?: string | null;
   managed_class_ids?: number[];
@@ -688,6 +690,7 @@ export interface AttemptStartResponse {
   started_at: string;
   duration_minutes?: number;
   warning_count?: number;
+  exam_security_enabled?: boolean;
   available_until?: string | null;
   questions: AttemptQuestionItem[];
 }

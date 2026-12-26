@@ -76,6 +76,7 @@ const TestAttemptPageDesktop: React.FC = () => {
     onTimeExpired: handleAutoSubmitOnMaxWarnings,
   });
 
+  const securityEnabled = attemptData?.exam_security_enabled !== false;
   // Anti-cheating exam proctoring hook with persistent warning count & auto-submit
   const {
     warningCount,
@@ -86,7 +87,7 @@ const TestAttemptPageDesktop: React.FC = () => {
   } = useExamProctoring({
     attemptId: attemptData?.attempt_id,
     initialWarningCount: attemptData?.warning_count ?? 0,
-    isActive: Boolean(attemptData && !isSubmitting && !isExpired),
+    isActive: Boolean(attemptData && !isSubmitting && !isExpired && attemptData.exam_security_enabled !== false),
     hasStarted: hasEnteredFullscreen,
     maxWarnings: 5,
     onMaxWarningsReached: handleAutoSubmitOnMaxWarnings,
@@ -337,7 +338,7 @@ const TestAttemptPageDesktop: React.FC = () => {
   return (
     <div className="max-w-3xl mx-auto pb-24 font-body space-y-8">
       {/* ── MANDATORY SECURE FULLSCREEN GATE & MONITORING LOCK ── */}
-      {!isFullscreen && (
+      {securityEnabled && !isFullscreen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-bg/95 backdrop-blur-md animate-in fade-in">
           <div className="max-w-md w-full bg-surface border border-forest/30 rounded-2xl p-6 sm:p-8 shadow-2xl text-center space-y-6">
             <div className="w-16 h-16 rounded-full bg-forest/10 border border-forest/20 flex items-center justify-center mx-auto text-forest">
@@ -397,7 +398,7 @@ const TestAttemptPageDesktop: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0 flex-wrap">
-            {!isFullscreen && (
+            {securityEnabled && !isFullscreen && (
               <button
                 type="button"
                 onClick={requestFullscreen}
@@ -444,16 +445,18 @@ const TestAttemptPageDesktop: React.FC = () => {
               )}
             </span>
 
-            <span
-              className={`pill text-[11px] font-mono font-semibold flex items-center gap-1 ${
-                warningCount > 0
-                  ? 'bg-ember/15 text-ember border border-ember/30'
-                  : 'bg-forest/10 text-forest border border-forest/20'
-              }`}
-            >
-              <span>🛡️ Proctoring Active</span>
-              {warningCount > 0 && <span>({warningCount} Warnings)</span>}
-            </span>
+            {securityEnabled && (
+              <span
+                className={`pill text-[11px] font-mono font-semibold flex items-center gap-1 ${
+                  warningCount > 0
+                    ? 'bg-ember/15 text-ember border border-ember/30'
+                    : 'bg-forest/10 text-forest border border-forest/20'
+                }`}
+              >
+                <span>🛡️ Proctoring Active</span>
+                {warningCount > 0 && <span>({warningCount} Warnings)</span>}
+              </span>
+            )}
 
             {/* Reverse Countdown Timer */}
             <span

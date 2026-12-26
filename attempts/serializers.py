@@ -48,8 +48,19 @@ class AttemptStartResponseSerializer(serializers.Serializer):
     started_at = serializers.DateTimeField()
     duration_minutes = serializers.IntegerField(source="delivery.paper_version.paper.duration_minutes", default=60)
     warning_count = serializers.IntegerField(default=0)
+    exam_security_enabled = serializers.SerializerMethodField()
     available_until = serializers.DateTimeField(source="delivery.available_until", allow_null=True)
     questions = serializers.SerializerMethodField()
+
+    def get_exam_security_enabled(self, obj: Attempt) -> bool:
+        school_id = getattr(obj.student, "school_id", None)
+        if not school_id:
+            return True
+        from schools.models import School
+        cfg = School.objects.filter(pk=school_id).values_list("config", flat=True).first()
+        if isinstance(cfg, dict):
+            return bool(cfg.get("exam_security_enabled", True))
+        return True
 
     def get_questions(self, obj: Attempt) -> list[dict[str, Any]]:
         # Map existing answers by question_id for student_response

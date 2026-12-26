@@ -11,7 +11,8 @@ import { EditSchoolModal } from '../../components/schools/EditSchoolModal';
 import { CreateUserDrawer } from '../../components/users/CreateUserDrawer';
 import { UpdateUserModal } from '../../components/users/UpdateUserModal';
 import { BulkImportModal } from '../../components/schools/BulkImportModal';
-import { Edit2, Building2, Search, Loader2, X, FileSpreadsheet, UserPlus, Users, ShieldAlert, Database, Cpu, Gauge } from 'lucide-react';
+import { SchoolFeaturePolicyModal } from '../../components/schools/SchoolFeaturePolicyModal';
+import { Edit2, Building2, Search, Loader2, X, FileSpreadsheet, UserPlus, Users, ShieldAlert, Database, Cpu, Gauge, SlidersHorizontal } from 'lucide-react';
 import type { User, School, UserStats } from '../../types';
 import { Pagination } from '../../components/ui/pagination';
 import { SkeletonRoleDeck, SkeletonTable, Skeleton } from '../../components/ui/skeleton';
@@ -42,6 +43,7 @@ const SuperAdminDashboardDesktop: React.FC = () => {
   const [createUserProfile, setCreateUserProfile] = useState<'teacher' | 'qbm' | null>(null);
   const [editUserId, setEditUserId] = useState<number | null>(null);
   const [bulkImportSchool, setBulkImportSchool] = useState<School | null>(null);
+  const [featurePolicySchool, setFeaturePolicySchool] = useState<School | null>(null);
 
   // Debounce search term to server query (400ms pause)
   useEffect(() => {
@@ -661,6 +663,14 @@ const SuperAdminDashboardDesktop: React.FC = () => {
                           </button>
                           <button
                             type="button"
+                            onClick={() => setFeaturePolicySchool(s)}
+                            className="p-1 rounded-sm text-ink/50 hover:text-ember hover:bg-ember/10 transition-colors cursor-pointer"
+                            title="School Feature Controls (Upload Material & Exam Security)"
+                          >
+                            <SlidersHorizontal className="w-3.5 h-3.5 text-ember" />
+                          </button>
+                          <button
+                            type="button"
                             id={`edit-school-${s.id}`}
                             onClick={() => setEditingSchool(s)}
                             className="p-1 rounded-sm text-ink/50 hover:text-forest hover:bg-forest/10 transition-colors cursor-pointer"
@@ -764,6 +774,13 @@ const SuperAdminDashboardDesktop: React.FC = () => {
         onUserUpdated={() => {
           fetchData();
         }}
+      />
+
+      <SchoolFeaturePolicyModal
+        isOpen={featurePolicySchool !== null}
+        onClose={() => setFeaturePolicySchool(null)}
+        schoolId={featurePolicySchool?.id}
+        schoolName={featurePolicySchool?.name}
       />
 
       <BulkImportModal

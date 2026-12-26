@@ -52,6 +52,17 @@ const StudentLevelsPage = React.lazy(() => import('./pages/tiers/StudentLevelsPa
 const TeacherRequestsPage = React.lazy(() => import('./pages/tiers/TeacherRequestsPage').then(m => ({ default: m.TeacherRequestsPage })));
 const CustomEvalBuilderPage = React.lazy(() => import('./pages/tiers/CustomEvalBuilderPage').then(m => ({ default: m.CustomEvalBuilderPage })));
 
+const RequireUploadMaterialAccess: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, hasCapability, dashboardPath, isLoading } = useAuth();
+  if (isLoading) return <SkeletonPage />;
+  if (!user) return <Navigate to="/login" replace />;
+  const isSuperAdmin = hasCapability('CREATE_SCHOOL');
+  if (!isSuperAdmin && user.school_upload_material_enabled === false) {
+    return <Navigate to={dashboardPath || '/'} replace />;
+  }
+  return <>{children}</>;
+};
+
 const RequireTeacherOnly: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, dashboardPath, isLoading } = useAuth();
   if (isLoading) return <SkeletonPage />;
@@ -295,7 +306,9 @@ export const routes: RouteObject[] = [
         path: 'dataset-ingestion',
         element: (
           <RequireCapability anyOf={['UPLOAD_STUDY_MATERIAL', 'CREATE_SCHOOL']}>
-            <DatasetIngestionPage />
+            <RequireUploadMaterialAccess>
+              <DatasetIngestionPage />
+            </RequireUploadMaterialAccess>
           </RequireCapability>
         ),
       },

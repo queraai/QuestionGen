@@ -72,6 +72,7 @@ export const TestAttemptPageMobile: React.FC = () => {
     }
   }, [attemptData, isSubmitting, navigate, clearOfflineCache]);
 
+  const securityEnabled = attemptData?.exam_security_enabled !== false;
   // Anti-cheating exam proctoring hook with mandatory fullscreen enforcement
   const {
     warningCount,
@@ -82,7 +83,7 @@ export const TestAttemptPageMobile: React.FC = () => {
   } = useExamProctoring({
     attemptId: attemptData?.attempt_id,
     initialWarningCount: attemptData?.warning_count ?? 0,
-    isActive: Boolean(attemptData && !isSubmitting && !isExpired),
+    isActive: Boolean(attemptData && !isSubmitting && !isExpired && attemptData.exam_security_enabled !== false),
     hasStarted: hasEnteredFullscreen,
     maxWarnings: 5,
     onMaxWarningsReached: handleAutoSubmitOnMaxWarnings,
@@ -301,7 +302,7 @@ export const TestAttemptPageMobile: React.FC = () => {
       onTouchEnd={handleTouchEnd}
     >
       {/* ── MANDATORY SECURE FULLSCREEN GATE & MONITORING LOCK (MOBILE) ── */}
-      {!isFullscreen && (
+      {securityEnabled && !isFullscreen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-bg/95 backdrop-blur-md animate-in fade-in">
           <div className="max-w-md w-full bg-surface border border-forest/30 rounded-2xl p-6 shadow-2xl text-center space-y-5">
             <div className="w-14 h-14 rounded-full bg-forest/10 border border-forest/20 flex items-center justify-center mx-auto text-forest">
@@ -394,17 +395,19 @@ export const TestAttemptPageMobile: React.FC = () => {
               <span>{formattedTime}</span>
             </span>
 
-            <span
-              className={`pill text-[10px] py-0.5 px-2 flex items-center gap-1 ${
-                warningCount > 0
-                  ? 'bg-ember/15 text-ember border border-ember/30 font-bold'
-                  : 'bg-forest/10 text-forest border border-forest/20'
-              }`}
-              title={warningCount > 0 ? `${warningCount} Warning(s) Logged` : 'Proctoring Active'}
-            >
-              <Shield className="w-3 h-3" />
-              <span>{warningCount > 0 ? `${warningCount}W` : 'Prot'}</span>
-            </span>
+            {securityEnabled && (
+              <span
+                className={`pill text-[10px] py-0.5 px-2 flex items-center gap-1 ${
+                  warningCount > 0
+                    ? 'bg-ember/15 text-ember border border-ember/30 font-bold'
+                    : 'bg-forest/10 text-forest border border-forest/20'
+                }`}
+                title={warningCount > 0 ? `${warningCount} Warning(s) Logged` : 'Proctoring Active'}
+              >
+                <Shield className="w-3 h-3" />
+                <span>{warningCount > 0 ? `${warningCount}W` : 'Prot'}</span>
+              </span>
+            )}
           </div>
         </div>
 

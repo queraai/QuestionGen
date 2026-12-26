@@ -11,9 +11,10 @@ export const DesktopLayout: React.FC<{ children?: React.ReactNode }> = ({ childr
   // Determine active navigation links based on user capabilities (Teachers only for Create Paper)
   const canCreatePaper =
     user?.role_label === 'Teacher' && hasCapability('CREATE_PAPER');
-  const canUploadMaterial =
-    hasCapability('UPLOAD_STUDY_MATERIAL') || hasCapability('CREATE_SCHOOL');
   const isSuperAdmin = hasCapability('CREATE_SCHOOL');
+  const canUploadMaterial =
+    isSuperAdmin ||
+    (hasCapability('UPLOAD_STUDY_MATERIAL') && user?.school_upload_material_enabled !== false);
   const canAccessPyq =
     isSuperAdmin ||
     (Boolean(user?.school_pyq_analysis_enabled) &&
