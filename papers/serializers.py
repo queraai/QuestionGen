@@ -687,6 +687,12 @@ class TieredDeliveryCreateSerializer(serializers.Serializer):
         default=list,
         help_text="Optional explicit student IDs to include in tier matching.",
     )
+    excluded_student_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        required=False,
+        default=list,
+        help_text="Optional student IDs explicitly opted out by the teacher for this dispatch.",
+    )
     tiers = serializers.ListField(
         child=serializers.IntegerField(min_value=1, max_value=10),
         required=False,

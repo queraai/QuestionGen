@@ -393,6 +393,7 @@ export const papersApi = {
       mode: 'ONLINE' | 'PRINT';
       class_section_id?: number | null;
       student_ids?: number[];
+      excluded_student_ids?: number[];
       tiers?: number[];
       tier_configs?: Array<{ tier: number; variant_count?: number; version_ids?: number[] }>;
       include_already_assigned?: boolean;

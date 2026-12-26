@@ -313,6 +313,9 @@ export const TieredDeliveryPageTablet: React.FC = () => {
             includeAlreadyAssigned={ctrl.includeAlreadyAssigned}
             onToggleTier={ctrl.toggleTierIncluded}
             onChangeSetCap={ctrl.updateTierSetCap}
+            excludedStudentIds={ctrl.excludedStudentIds}
+            onToggleExcludedStudent={ctrl.toggleExcludedStudent}
+            onSetBulkExcludedStudents={ctrl.setBulkExcludedStudents}
           />
           <MissingTiersGapCard
             coverage={ctrl.coverage}

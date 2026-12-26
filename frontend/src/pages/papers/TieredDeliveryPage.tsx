@@ -233,6 +233,9 @@ const TieredDeliveryPageDesktop: React.FC = () => {
                 includeAlreadyAssigned={ctrl.includeAlreadyAssigned}
                 onToggleTier={ctrl.toggleTierIncluded}
                 onChangeSetCap={ctrl.updateTierSetCap}
+                excludedStudentIds={ctrl.excludedStudentIds}
+                onToggleExcludedStudent={ctrl.toggleExcludedStudent}
+                onSetBulkExcludedStudents={ctrl.setBulkExcludedStudents}
               />
 
               {/* Step 3: Missing Tiers Gap Detection + Quick-Generate */}

@@ -34,8 +34,39 @@ export function useTieredDeliveryController(
   const [assignmentType, setAssignmentType] = useState<'class' | 'individual'>('class');
   const [selectedClassId, setSelectedClassId] = useState<number | ''>('');
   const [selectedStudentIds, setSelectedStudentIds] = useState<number[]>([]);
+  const [excludedStudentIds, setExcludedStudentIds] = useState<Record<number, boolean>>({});
   const [studentSearch, setStudentSearch] = useState('');
   const [includeAlreadyAssigned, setIncludeAlreadyAssigned] = useState(false);
+
+  const toggleExcludedStudent = useCallback((studentId: number) => {
+    setExcludedStudentIds((prev) => {
+      const next = { ...prev };
+      if (next[studentId]) {
+        delete next[studentId];
+      } else {
+        next[studentId] = true;
+      }
+      return next;
+    });
+  }, []);
+
+  const setBulkExcludedStudents = useCallback((ids: number[], exclude: boolean) => {
+    setExcludedStudentIds((prev) => {
+      const next = { ...prev };
+      for (const sid of ids) {
+        if (exclude) {
+          next[sid] = true;
+        } else {
+          delete next[sid];
+        }
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    setExcludedStudentIds({});
+  }, [selectedClassId, assignmentType, paperId]);
 
   const [availableFrom, setAvailableFrom] = useState('');
   const [availableUntil, setAvailableUntil] = useState('');
@@ -291,14 +322,21 @@ export function useTieredDeliveryController(
     if (mode === 'ONLINE') {
       const eligibleSelectedCount = activeTierRows
         .filter((t) => includedTiers.includes(t.tier))
-        .reduce(
-          (sum, t) =>
-            sum + (includeAlreadyAssigned ? t.total_students : t.unassigned_students),
-          0
-        );
+        .reduce((sum, t) => {
+          const stList = 'students' in t && Array.isArray(t.students) ? t.students : null;
+          if (stList) {
+            return (
+              sum +
+              stList.filter(
+                (s) => (includeAlreadyAssigned || !s.already_assigned) && !excludedStudentIds[s.id]
+              ).length
+            );
+          }
+          return sum + (includeAlreadyAssigned ? t.total_students : t.unassigned_students);
+        }, 0);
       if (eligibleSelectedCount === 0) {
         toast.error(
-          'No eligible unassigned students found in the selected matched tiers.'
+          'No eligible students remain selected in the checked tiers.'
         );
         return;
       }
@@ -311,11 +349,15 @@ export function useTieredDeliveryController(
 
     setIsDispatching(true);
     try {
+      const excludedIdsList = Object.keys(excludedStudentIds)
+        .filter((k) => excludedStudentIds[Number(k)])
+        .map(Number);
       const payload = {
         mode,
         class_section_id:
           assignmentType === 'class' && selectedClassId ? Number(selectedClassId) : null,
         student_ids: assignmentType === 'individual' ? selectedStudentIds : undefined,
+        excluded_student_ids: excludedIdsList.length > 0 ? excludedIdsList : undefined,
         tiers: includedTiers,
         tier_configs: includedTiers.map((tNum) => ({
           tier: tNum,
@@ -422,6 +464,9 @@ export function useTieredDeliveryController(
     setSelectedClassId,
     selectedStudentIds,
     toggleStudentSelection,
+    excludedStudentIds,
+    toggleExcludedStudent,
+    setBulkExcludedStudents,
     studentSearch,
     setStudentSearch,
     includeAlreadyAssigned,

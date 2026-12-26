@@ -30,62 +30,6 @@ import type {
   TieredDeliveryDispatchResponse,
 } from '../../../types';
 
-const TierStudentList: React.FC<{ students: TierCoverageStudentItem[] }> = ({ students }) => {
-  if (!students || students.length === 0) {
-    return (
-      <div className="mt-2.5 pt-2.5 border-t border-border/60 text-[11px] text-ink/55 italic">
-        No student records available for this tier.
-      </div>
-    );
-  }
-
-  return (
-    <div className="mt-2.5 pt-2.5 border-t border-border/60 space-y-1.5 max-h-60 overflow-y-auto pr-1">
-      {students.map((st) => {
-        const displayName =
-          st.first_name || st.last_name
-            ? `${st.first_name} ${st.last_name}`.trim()
-            : st.username;
-        return (
-          <div
-            key={st.id}
-            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-surface border border-border/60 text-xs"
-          >
-            <div className="min-w-0 flex items-center gap-2.5">
-              <div className="w-6 h-6 rounded-full bg-forest/10 text-forest font-heading font-bold text-[10px] flex items-center justify-center shrink-0">
-                {displayName.slice(0, 2).toUpperCase()}
-              </div>
-              <div className="min-w-0">
-                <div className="font-heading font-semibold text-ink truncate">
-                  {displayName}
-                  {st.roll_number && (
-                    <span className="ml-1.5 text-[10px] font-mono text-ink/50">
-                      #{st.roll_number}
-                    </span>
-                  )}
-                </div>
-                <div className="text-[10px] font-mono text-ink/50 truncate">
-                  @{st.username}
-                  {st.email ? ` • ${st.email}` : ''}
-                </div>
-              </div>
-            </div>
-            <span
-              className={`px-2 py-0.5 rounded-pill text-[10px] font-heading font-semibold shrink-0 ${
-                st.already_assigned
-                  ? 'bg-surface-muted text-ink/60 border border-border'
-                  : 'bg-forest/10 text-forest border border-forest/20'
-              }`}
-            >
-              {st.already_assigned ? 'Already Assigned' : 'Eligible'}
-            </span>
-          </div>
-        );
-      })}
-    </div>
-  );
-};
-
 interface MatchedTiersCardProps {
   mode: 'ONLINE' | 'PRINT';
   coverage: TierCoverageReport;
@@ -94,8 +38,136 @@ interface MatchedTiersCardProps {
   includeAlreadyAssigned: boolean;
   onToggleTier: (tier: number) => void;
   onChangeSetCap: (tier: number, val: number, maxVal: number) => void;
+  excludedStudentIds?: Record<number, boolean>;
+  onToggleExcludedStudent?: (studentId: number) => void;
+  onSetBulkExcludedStudents?: (studentIds: number[], exclude: boolean) => void;
   compact?: boolean;
 }
+
+const TierStudentList: React.FC<{
+  students: TierCoverageStudentItem[];
+  selectable?: boolean;
+  includeAlreadyAssigned?: boolean;
+  excludedStudentIds?: Record<number, boolean>;
+  onToggleExcludedStudent?: (studentId: number) => void;
+  onSetBulkExcludedStudents?: (studentIds: number[], exclude: boolean) => void;
+}> = ({
+  students,
+  selectable = false,
+  includeAlreadyAssigned = false,
+  excludedStudentIds = {},
+  onToggleExcludedStudent,
+  onSetBulkExcludedStudents,
+}) => {
+  if (!students || students.length === 0) {
+    return (
+      <div className="mt-2.5 pt-2.5 border-t border-border/60 text-[11px] text-ink/55 italic">
+        No student records available for this tier.
+      </div>
+    );
+  }
+
+  const selectableIds = selectable
+    ? students.filter((st) => includeAlreadyAssigned || !st.already_assigned).map((st) => st.id)
+    : [];
+  const selectedCount = selectableIds.filter((id) => !excludedStudentIds[id]).length;
+
+  return (
+    <div className="mt-2.5 pt-2.5 border-t border-border/60 space-y-1.5">
+      {selectable && selectableIds.length > 0 && onSetBulkExcludedStudents && (
+        <div className="flex items-center justify-between text-[11px] px-1 pb-1">
+          <span className="font-mono text-ink/60">
+            Selected <strong className="text-forest">{selectedCount}</strong> / {selectableIds.length}
+          </span>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => onSetBulkExcludedStudents(selectableIds, false)}
+              className="font-heading font-semibold text-forest hover:underline cursor-pointer"
+            >
+              Select all
+            </button>
+            <button
+              type="button"
+              onClick={() => onSetBulkExcludedStudents(selectableIds, true)}
+              className="font-heading font-semibold text-ember hover:underline cursor-pointer"
+            >
+              Deselect all
+            </button>
+          </div>
+        </div>
+      )}
+      <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+        {students.map((st) => {
+          const displayName =
+            st.first_name || st.last_name
+              ? `${st.first_name} ${st.last_name}`.trim()
+              : st.username;
+          const canToggle = selectable && (includeAlreadyAssigned || !st.already_assigned) && Boolean(onToggleExcludedStudent);
+          const isExcluded = Boolean(excludedStudentIds[st.id]);
+
+          return (
+            <div
+              key={st.id}
+              onClick={canToggle ? () => onToggleExcludedStudent?.(st.id) : undefined}
+              className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs transition-all ${
+                canToggle ? 'cursor-pointer hover:border-forest/50' : ''
+              } ${
+                isExcluded && canToggle
+                  ? 'bg-bg/60 border-border/50 opacity-60'
+                  : 'bg-surface border-border/60'
+              }`}
+            >
+              <div className="min-w-0 flex items-center gap-2.5">
+                {canToggle && (
+                  <input
+                    type="checkbox"
+                    checked={!isExcluded}
+                    onChange={() => onToggleExcludedStudent?.(st.id)}
+                    onClick={(e) => e.stopPropagation()}
+                    className="w-3.5 h-3.5 rounded border-border accent-forest cursor-pointer shrink-0"
+                  />
+                )}
+                <div className="w-6 h-6 rounded-full bg-forest/10 text-forest font-heading font-bold text-[10px] flex items-center justify-center shrink-0">
+                  {displayName.slice(0, 2).toUpperCase()}
+                </div>
+                <div className="min-w-0">
+                  <div className="font-heading font-semibold text-ink truncate">
+                    {displayName}
+                    {st.roll_number && (
+                      <span className="ml-1.5 text-[10px] font-mono text-ink/50">
+                        #{st.roll_number}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[10px] font-mono text-ink/50 truncate">
+                    @{st.username}
+                    {st.email ? ` • ${st.email}` : ''}
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded-pill text-[10px] font-heading font-semibold shrink-0 ${
+                  isExcluded && canToggle
+                    ? 'bg-ember/10 text-ember border border-ember/25'
+                    : st.already_assigned
+                    ? 'bg-surface-muted text-ink/60 border border-border'
+                    : 'bg-forest/10 text-forest border border-forest/20'
+                }`}
+              >
+                {isExcluded && canToggle
+                  ? 'Opted Out'
+                  : st.already_assigned
+                  ? 'Already Assigned'
+                  : 'Eligible'}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
 
 export const MatchedTiersCard: React.FC<MatchedTiersCardProps> = ({
   mode,
@@ -105,6 +177,9 @@ export const MatchedTiersCard: React.FC<MatchedTiersCardProps> = ({
   includeAlreadyAssigned,
   onToggleTier,
   onChangeSetCap,
+  excludedStudentIds = {},
+  onToggleExcludedStudent,
+  onSetBulkExcludedStudents,
   compact = false,
 }) => {
   const rows = mode === 'PRINT' ? coverage.available_paper_tiers : coverage.matched_tiers;
@@ -161,12 +236,20 @@ export const MatchedTiersCard: React.FC<MatchedTiersCardProps> = ({
           {rows.map((row) => {
             const isChecked = includedMatchedTiers[row.tier] !== false;
             const currentCap = tierSetCaps[row.tier] ?? row.finalized_versions_count;
-            const targetStudentCount =
+            const rowStudents = 'students' in row && Array.isArray(row.students) ? row.students : [];
+            const optedOutInRow =
+              mode === 'ONLINE'
+                ? rowStudents.filter(
+                    (s) => (includeAlreadyAssigned || !s.already_assigned) && excludedStudentIds[s.id]
+                  ).length
+                : 0;
+            const rawTargetCount =
               mode === 'ONLINE'
                 ? includeAlreadyAssigned
                   ? row.total_students
                   : row.unassigned_students
                 : row.total_students;
+            const targetStudentCount = Math.max(0, rawTargetCount - optedOutInRow);
 
             return (
               <div
@@ -207,6 +290,11 @@ export const MatchedTiersCard: React.FC<MatchedTiersCardProps> = ({
                           <span>
                             <strong className="text-forest">{targetStudentCount}</strong>{' '}
                             eligible student{targetStudentCount === 1 ? '' : 's'}
+                            {optedOutInRow > 0 && (
+                              <span className="text-ember">
+                                {' '}({optedOutInRow} opted out)
+                              </span>
+                            )}
                             {row.total_students > row.unassigned_students && (
                               <span className="text-ink/50">
                                 {' '}
@@ -288,7 +376,14 @@ export const MatchedTiersCard: React.FC<MatchedTiersCardProps> = ({
                   </div>
                 </div>
                 {expandedTiers[row.tier] && 'students' in row && Array.isArray(row.students) && (
-                  <TierStudentList students={row.students} />
+                  <TierStudentList
+                    students={row.students}
+                    selectable={mode === 'ONLINE'}
+                    includeAlreadyAssigned={includeAlreadyAssigned}
+                    excludedStudentIds={excludedStudentIds}
+                    onToggleExcludedStudent={onToggleExcludedStudent}
+                    onSetBulkExcludedStudents={onSetBulkExcludedStudents}
+                  />
                 )}
               </div>
             );

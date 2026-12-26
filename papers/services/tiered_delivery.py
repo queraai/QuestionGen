@@ -411,11 +411,14 @@ def execute_tiered_delivery(
         }
 
     # ONLINE mode: strict tier lock + cryptographic random assignment within each matched tier
+    excluded_ids = {int(sid) for sid in (validated_data.get("excluded_student_ids") or []) if sid is not None}
     students = resolve_scoped_students(
         user=user,
         class_section=target_class,
         student_ids=student_ids,
     )
+    if excluded_ids:
+        students = [s for s in students if s.id not in excluded_ids]
     if not students:
         raise ValueError("No eligible active students found in the selected class or roster.")
 
