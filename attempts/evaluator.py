@@ -349,24 +349,15 @@ class ExamEvaluationEngine:
         correct_answer = str(question_snapshot.get("correct_answer", "")).strip()
         response_clean = (student_response or "").strip()
 
-        # Layer 0: Unanswered
+        # Layer 0: Unanswered (both objective & subjective blank answers score 0.00 immediately)
         if not response_clean:
-            if q_type in _OBJECTIVE_TYPES:
-                return GradingResult(
-                    is_correct=False,
-                    marks_awarded=Decimal("0.00"),
-                    feedback="Unanswered",
-                    matched_rule="UNANSWERED",
-                    confidence=1.0,
-                    grading_source="AUTO_RULE",
-                )
             return GradingResult(
-                is_correct=None,
-                marks_awarded=None,
-                feedback="Pending teacher evaluation",
-                matched_rule="MANUAL_PENDING",
-                confidence=0.0,
-                grading_source="MANUAL_PENDING",
+                is_correct=False,
+                marks_awarded=Decimal("0.00"),
+                feedback="Unanswered",
+                matched_rule="UNANSWERED",
+                confidence=1.0,
+                grading_source="AUTO_RULE",
             )
 
         # Layer 1: Deterministic Objective Formats

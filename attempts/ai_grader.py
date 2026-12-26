@@ -618,10 +618,31 @@ def _drain_queue_worker() -> None:
         _WORKER_LOCK.release()
 
 
+def ensure_worker_running_for_pending() -> None:
+    """
+    Self-heal queued or stuck jobs after Render restarts/deploys by waking the
+    background queue worker whenever a SUBMITTED attempt is viewed.
+    """
+    if getattr(settings, "TESTING", False):
+        return
+    cutoff = timezone.now() - timezone.timedelta(seconds=STUCK_JOB_TIMEOUT_SECONDS)
+    has_work = (
+        AutoGradingJob.objects.filter(status=GradingJobStatus.QUEUED).exists()
+        or AutoGradingJob.objects.filter(
+            status=GradingJobStatus.RUNNING, started_at__lt=cutoff
+        ).exists()
+    )
+    if has_work:
+        t = threading.Thread(target=_drain_queue_worker, daemon=True)
+        t.start()
+
+
 def enqueue_auto_grading(attempt: Attempt, *, spawn_thread: bool = True) -> AutoGradingJob:
     """Queue an attempt for batched AI grading without blocking HTTP /submit/."""
     job = AutoGradingJob.objects.create(attempt=attempt, status=GradingJobStatus.QUEUED)
     if spawn_thread and not getattr(settings, "TESTING", False):
-        t = threading.Thread(target=_drain_queue_worker, daemon=True)
-        t.start()
+        def _start_after_commit() -> None:
+            t = threading.Thread(target=_drain_queue_worker, daemon=True)
+            t.start()
+        transaction.on_commit(_start_after_commit)
     return job

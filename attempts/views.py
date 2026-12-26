@@ -475,6 +475,11 @@ class AttemptResultView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # Self-heal any queued or stuck auto-grading job after server restarts/deploys
+        if attempt.status == AttemptStatus.SUBMITTED:
+            from .ai_grader import ensure_worker_running_for_pending
+            ensure_worker_running_for_pending()
+
         # Differentiate student vs teacher response
         if attempt.student_id == request.user.id and request.user.school_id is not None and not request.user.has_capability("VIEW_SCHOOL_WIDE_CONTROLS"):
             serializer = StudentAttemptResultSerializer(attempt)

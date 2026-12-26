@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { attemptsApi } from '../../../api/attempts';
 import { AIGradeMetaBanner } from '../../../components/attempts/AIGradeMetaBanner';
+import { MathText } from '../../../components/ui/MathText';
 import { useAuth } from '../../../auth/AuthContext';
 import type { TeacherAttemptDetail } from '../../../types';
 import { ArrowLeft, CheckCircle2, Save, Check, X } from 'lucide-react';
@@ -235,7 +236,7 @@ export const GradeAttemptPageMobile: React.FC = () => {
 
               {/* Prompt */}
               <p className="text-xs font-heading font-semibold text-ink leading-relaxed">
-                {ans.question_text}
+                <MathText text={ans.question_text || ''} />
               </p>
 
               {/* Student Answer */}
@@ -244,7 +245,11 @@ export const GradeAttemptPageMobile: React.FC = () => {
                   Student's Submitted Answer:
                 </span>
                 <p className="font-mono text-[11px] text-ink whitespace-pre-wrap">
-                  {ans.student_response || '(No response recorded)'}
+                  {ans.student_response ? (
+                    <MathText text={ans.student_response} />
+                  ) : (
+                    '(No response recorded)'
+                  )}
                 </p>
               </div>
 
@@ -265,7 +270,7 @@ export const GradeAttemptPageMobile: React.FC = () => {
                     Model / Expected Answer:
                   </span>
                   <p className="font-mono text-[11px] text-forest whitespace-pre-wrap">
-                    {ans.correct_answer}
+                    <MathText text={String(ans.correct_answer)} />
                   </p>
                 </div>
               )}

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { attemptsApi } from '../../../api/attempts';
 import { AIGradeMetaBanner } from '../../../components/attempts/AIGradeMetaBanner';
+import { MathText } from '../../../components/ui/MathText';
 import { useAuth } from '../../../auth/AuthContext';
 import { SkeletonGradingDesk } from '../../../components/ui/skeleton';
 import type { TeacherAttemptDetail, TeacherAttemptAnswerItem } from '../../../types';
@@ -365,7 +366,7 @@ export const GradeAttemptPageTablet: React.FC = () => {
 
               {/* Question Prompt */}
               <p className="font-body text-base font-medium text-ink leading-relaxed">
-                {ans.question_text}
+                <MathText text={ans.question_text || ''} />
               </p>
 
               {/* ── PRIMARY READING TARGET: STUDENT'S SUBMITTED RESPONSE ── */}
@@ -377,7 +378,7 @@ export const GradeAttemptPageTablet: React.FC = () => {
 
                 {ans.student_response ? (
                   <div className="font-mono text-base font-semibold text-ink whitespace-pre-wrap leading-relaxed">
-                    {ans.student_response}
+                    <MathText text={ans.student_response} />
                   </div>
                 ) : (
                   <div className="text-xs italic text-ink/40 font-mono">
@@ -405,7 +406,7 @@ export const GradeAttemptPageTablet: React.FC = () => {
                   <div className="font-mono font-medium">
                     {typeof ans.correct_answer === 'object'
                       ? JSON.stringify(ans.correct_answer)
-                      : String(ans.correct_answer)}
+                      : <MathText text={String(ans.correct_answer)} />}
                   </div>
                 </div>
               )}
