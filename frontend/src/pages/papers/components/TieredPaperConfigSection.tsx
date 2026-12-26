@@ -60,6 +60,17 @@ export const TieredPaperConfigSection: React.FC<TieredPaperConfigSectionProps> =
     );
   };
 
+  const applySetsToAllTiers = (count: number) => {
+    if (disabled || tierConfigs.length === 0) return;
+    const safeCount = Math.max(1, Math.min(200, Math.round(count || 1)));
+    onChangeTierConfigs(tierConfigs.map((c) => ({ ...c, variant_count: safeCount })));
+  };
+
+  const uniformSetCount =
+    tierConfigs.length > 0 && tierConfigs.every((c) => c.variant_count === tierConfigs[0].variant_count)
+      ? tierConfigs[0].variant_count
+      : null;
+
   const applyPreset = (tiersList: number[]) => {
     if (disabled) return;
     const next = tiersList
@@ -291,6 +302,59 @@ export const TieredPaperConfigSection: React.FC<TieredPaperConfigSectionProps> =
               </div>
 
               <div className="divide-y divide-border/70 border border-border rounded-card bg-bg/40">
+                {/* Universal apply-to-all row */}
+                {tierConfigs.length > 1 && (
+                  <div
+                    className={`p-3 bg-surface-muted/70 flex ${
+                      breakpoint === 'mobile'
+                        ? 'flex-col gap-2.5'
+                        : 'flex-row items-center justify-between gap-3'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="px-2 py-0.5 rounded-pill text-[10px] font-mono font-bold uppercase tracking-wider bg-forest/15 text-forest border border-forest/25 shrink-0">
+                        All Tiers
+                      </span>
+                      <span className="text-[11px] font-heading font-semibold text-ink/80 truncate">
+                        Set same count for all {tierConfigs.length} selected tiers
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                      {PRESET_QUICK_SETS.map((preset) => (
+                        <button
+                          key={`all-${preset}`}
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => applySetsToAllTiers(preset)}
+                          className={`px-2 py-1 rounded-pill text-[11px] font-mono border cursor-pointer transition-colors ${
+                            uniformSetCount === preset
+                              ? 'bg-forest text-white border-forest font-bold'
+                              : 'bg-surface border-border text-ink/70 hover:border-forest'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                      <input
+                        type="number"
+                        min={1}
+                        max={200}
+                        disabled={disabled}
+                        value={uniformSetCount ?? ''}
+                        placeholder="All"
+                        onChange={(e) => {
+                          if (e.target.value !== '') {
+                            applySetsToAllTiers(Number(e.target.value));
+                          }
+                        }}
+                        aria-label="Set same paraphrased sets count for all tiers"
+                        className="w-16 px-2 py-1 rounded-card border border-border bg-surface text-xs font-mono font-bold text-ink text-center focus:border-forest focus:outline-none placeholder:text-ink/40"
+                      />
+                    </div>
+                  </div>
+                )}
+
                 {tierConfigs.map((cfg) => (
                   <div
                     key={cfg.tier}
