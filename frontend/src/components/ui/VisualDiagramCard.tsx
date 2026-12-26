@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { StructuredSection } from '../../api/ingestion';
 import { API_BASE_URL } from '../../api/client';
+import { MathText } from './MathText';
 
 interface VisualDiagramCardProps {
   section: StructuredSection;
@@ -219,10 +220,10 @@ export const VisualDiagramCard: React.FC<VisualDiagramCardProps> = ({
           {/* Caption Heading */}
           {caption && (
             <div className="mt-3 w-full text-center sm:text-left pt-2 border-t border-border/50">
-              <p className="text-xs font-heading font-bold text-ink flex items-start gap-1.5 justify-center sm:justify-start">
+              <div className="text-xs font-heading font-bold text-ink flex items-start gap-1.5 justify-center sm:justify-start">
                 <ImageIcon className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5" />
-                <span>{caption}</span>
-              </p>
+                <MathText text={caption} as="span" />
+              </div>
             </div>
           )}
 
@@ -233,9 +234,9 @@ export const VisualDiagramCard: React.FC<VisualDiagramCardProps> = ({
                 <FileText className="w-3 h-3 text-indigo-600 shrink-0" />
                 <span>Description & Academic Context</span>
               </div>
-              <p className="text-xs text-ink/80 leading-relaxed font-body whitespace-pre-line">
-                {description}
-              </p>
+              <div className="text-xs text-ink/80 leading-relaxed font-body">
+                <MathText text={description} as="div" />
+              </div>
             </div>
           )}
         </div>

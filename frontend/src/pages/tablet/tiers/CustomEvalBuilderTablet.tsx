@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { CheckCircle2, Send, Trash2 } from 'lucide-react';
 import { FRIENDLY_TIERS } from '../../../api/tierRequests';
 import { CustomSelect } from '../../../components/ui/custom-select';
+import { MathText } from '../../../components/ui/MathText';
 import { CustomQuestionEditorForm } from '../../tiers/CustomQuestionEditorForm';
 import { useCustomEvalBuilder } from '../../tiers/useCustomEvalBuilder';
 
@@ -54,7 +55,7 @@ export const CustomEvalBuilderTablet: React.FC = () => {
               const sel = b.selectedBank.some((s) => s.question_text === item.question_text && s.source === item.source);
               return (
                 <button key={idx} type="button" onClick={() => b.toggleBankQuestion(item)} className={`text-left p-4 rounded-card border cursor-pointer ${sel ? 'border-forest bg-forest/5' : 'bg-surface border-border'}`}>
-                  <p className="text-sm line-clamp-3">{item.question_text}</p>
+                  <div className="text-sm line-clamp-3"><MathText text={item.question_text || ''} as="div" /></div>
                   <p className="text-[11px] font-mono text-ink/50 mt-2">{item.marks}m · {item.tier_label || item.difficulty}</p>
                 </button>
               );
@@ -75,7 +76,7 @@ export const CustomEvalBuilderTablet: React.FC = () => {
           <div className="space-y-2">
             {b.customQuestions.map((q) => (
               <div key={q.localId} className="flex items-center justify-between p-3 rounded-card bg-surface border border-border text-sm">
-                <span className="truncate flex-1">{q.question_text}</span>
+                <span className="line-clamp-2 flex-1 min-w-0"><MathText text={q.question_text || ''} as="span" /></span>
                 <button type="button" onClick={() => b.removeCustomQuestion(q.localId)} className="text-ember ml-2 cursor-pointer"><Trash2 className="w-4 h-4" /></button>
               </div>
             ))}

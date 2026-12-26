@@ -1,77 +1,47 @@
 """
 Student Assessment Scorecard & Official Statement of Marks PDF Service.
-Generates authentic, board-grade examination marksheets and evaluation certificates
-modeled on the official Gujarat Secondary and Higher Secondary Education Board (GSEB)
-and national institutional examination standards.
+
+Powered by PyMuPDF Story + the exact shared rendering pipeline from `papers/pdf_export.py`
+(`ExamPaperPdfService._render_text_to_html`, `sanitize_latex_text`, MathJax vector SVG,
+Phase 1 HTML/Unicode fallback, `ExamPaperDocxService` block/table/caption helpers, and
+friendly proficiency tier labels).
+
+Guarantees full parity across Math, Physics, Chemistry (`\\ce{...}`), Biology, Accounting
+tables, Match-the-Following tables, SMILES/Cladogram/Map Work, diagrams, case-study
+passages, and regional Unicode scripts (Hindi, Sanskrit, Gujarati, Urdu/Arabic RTL).
 """
 
 from __future__ import annotations
 
+import gc
 import hashlib
-import io
+import html
+import os
 import re
+import tempfile
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
+import pymupdf
 from django.utils import timezone
-from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-from reportlab.lib.units import mm
-from reportlab.pdfgen import canvas
-from reportlab.platypus import (
-    HRFlowable,
-    KeepTogether,
-    Paragraph,
-    SimpleDocTemplate,
-    Spacer,
-    Table,
-    TableStyle,
-)
+
+from papers.docx_export import ExamPaperDocxService
+from papers.pdf_export import ExamPaperPdfService, format_friendly_version_name
 
 
 def escape_pdf_text(text: Any) -> str:
-    """
-    Escapes HTML entities and standardizes mathematical & typographic symbols
-    for crisp, compatible rendering in standard PDF fonts.
-    """
+    """HTML-escape plain text cleanly while preserving Unicode scripts & symbols."""
     if text is None:
         return ""
-    s = str(text)
-    # Math & typography symbol normalization for high-compatibility PDF fonts
-    replacements = {
-        "≤": "<=",
-        "≥": ">=",
-        "≠": "!=",
-        "±": "+/-",
-        "×": "x",
-        "÷": "/",
-        "²": "^2",
-        "³": "^3",
-        "°": " deg",
-        "π": "pi",
-        "√": "sqrt",
-        "—": "-",
-        "–": "-",
-        "•": "*",
-        "“": '"',
-        "”": '"',
-        "‘": "'",
-        "’": "'",
-    }
-    for orig, repl in replacements.items():
-        s = s.replace(orig, repl)
-    # Escape standard XML characters
-    s = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    s = re.sub(r"[ \t]+", " ", s)
-    return s.strip()
+    s = re.sub(r"[ \t]+", " ", str(text)).strip()
+    return html.escape(s)
 
 
 # Number to Words Converter for official marksheet statements
 ONES = [
     "ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE",
     "TEN", "ELEVEN", "TWELVE", "THIRTEEN", "FOURTEEN", "FIFTEEN", "SIXTEEN", "SEVENTEEN",
-    "EIGHTEEN", "NINETEEN"
+    "EIGHTEEN", "NINETEEN",
 ]
 TENS = ["", "", "TWENTY", "THIRTY", "FORTY", "FIFTY", "SIXTY", "SEVENTY", "EIGHTY", "NINETY"]
 
@@ -107,7 +77,6 @@ def marks_to_words(marks: float | Decimal | None) -> str:
 def compute_board_grade(percentage: Optional[float]) -> tuple[str, str]:
     """
     Computes official Gujarat Board (GSEB) / CBSE standard grade band and classification.
-    Uses encouraging, respectful terminology aligned with national education board standards.
     Returns (grade_code, result_status_description).
     """
     if percentage is None:
@@ -130,87 +99,359 @@ def compute_board_grade(percentage: Optional[float]) -> tuple[str, str]:
     return ("E1", "ELIGIBLE FOR IMPROVEMENT")
 
 
-class OfficialBoardCanvas(canvas.Canvas):
-    """
-    Two-pass canvas drawing official state board double borders,
-    running headers, page indices, and institutional watermark decorations.
-    """
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._saved_page_states: List[Dict[str, Any]] = []
-
-    def showPage(self):
-        self._saved_page_states.append(dict(self.__dict__))
-        self._startPage()
-
-    def save(self):
-        num_pages = len(self._saved_page_states)
-        for state in self._saved_page_states:
-            self.__dict__.update(state)
-            self.draw_page_decorations(num_pages)
-            super().showPage()
-        super().save()
-
-    def draw_page_decorations(self, page_count: int):
-        self.saveState()
-        page_w, page_h = A4
-
-        # ── 1. AUTHENTIC STATE BOARD DOUBLE BORDER (Clean vector hairlines, zero black boxes) ──
-        margin_outer = 8 * mm
-        self.setStrokeColor(colors.HexColor("#0F172A"))  # Deep Navy Slate Outer Frame
-        self.setLineWidth(1.4)
-        self.rect(margin_outer, margin_outer, page_w - (2 * margin_outer), page_h - (2 * margin_outer))
-
-        margin_inner = 9.6 * mm
-        self.setStrokeColor(colors.HexColor("#334155"))  # Slate Hairline Inner Frame
-        self.setLineWidth(0.6)
-        self.rect(margin_inner, margin_inner, page_w - (2 * margin_inner), page_h - (2 * margin_inner))
-
-        # ── 2. RUNNING HEADER (Page 2 onwards) ──
-        if self._pageNumber > 1:
-            self.setFont("Helvetica-Bold", 7.5)
-            self.setFillColor(colors.HexColor("#0F172A"))
-            header_title = getattr(self, "_header_paper_title", "OFFICIAL STATEMENT OF MARKS")
-            self.drawString(margin_inner + 3 * mm, page_h - margin_inner + 2.5 * mm, header_title.upper())
-
-            self.setFont("Helvetica", 7.5)
-            self.setFillColor(colors.HexColor("#475569"))
-            student_tag = getattr(self, "_header_student_tag", "")
-            self.drawRightString(page_w - margin_inner - 3 * mm, page_h - margin_inner + 2.5 * mm, student_tag)
-
-        # ── 3. RUNNING FOOTER (All pages) ──
-        self.setFont("Helvetica-Bold", 6.8)
-        self.setFillColor(colors.HexColor("#475569"))
-        footer_text = getattr(
-            self,
-            "_footer_system_stamp",
-            "GUJARAT SECONDARY & HIGHER SECONDARY EDUCATION BOARD • OFFICIAL TRANSCRIPT",
-        )
-        self.drawString(margin_inner + 3 * mm, margin_inner - 4.5 * mm, footer_text)
-
-        page_str = f"Page {self._pageNumber} of {page_count}"
-        self.setFont("Helvetica", 6.8)
-        self.drawRightString(page_w - margin_inner - 3 * mm, margin_inner - 4.5 * mm, page_str)
-
-        self.restoreState()
+SCORECARD_CSS = """
+* {
+    box-sizing: border-box;
+}
+body {
+    font-size: 7.4pt;
+    line-height: 1.32;
+    color: #0f172a;
+    margin: 0;
+    padding: 0;
+}
+.hdr {
+    text-align: center;
+    border-bottom: 1.2pt solid #0f172a;
+    padding-bottom: 4pt;
+    margin-bottom: 5pt;
+}
+.school-name {
+    font-size: 12pt;
+    font-weight: bold;
+    color: #0f172a;
+    letter-spacing: 0.4pt;
+    text-transform: uppercase;
+    margin: 0 0 1.5pt 0;
+}
+.cert-sub {
+    font-size: 9pt;
+    font-weight: bold;
+    color: #1e293b;
+    margin: 0 0 1pt 0;
+}
+.cert-small {
+    font-size: 6.4pt;
+    font-weight: bold;
+    color: #334155;
+    letter-spacing: 0.3pt;
+    margin: 0 0 1.5pt 0;
+}
+.cert-type {
+    font-size: 7.6pt;
+    font-weight: bold;
+    color: #0f172a;
+    margin: 0;
+}
+.board-tbl {
+    width: 100%;
+    border-collapse: collapse;
+    border: 1pt solid #1e293b;
+    margin-bottom: 5pt;
+}
+.board-tbl th,
+.board-tbl td {
+    border: 0.45pt solid #64748b;
+    padding: 2.2pt 3.5pt;
+    vertical-align: middle;
+}
+.lbl-cell {
+    background-color: #f1f5f9;
+    font-size: 5.9pt;
+    font-weight: bold;
+    color: #334155;
+    text-transform: uppercase;
+}
+.val-cell {
+    font-size: 7.4pt;
+    font-weight: bold;
+    color: #0f172a;
+}
+.c { text-align: center; }
+.l { text-align: left; }
+.r { text-align: right; }
+.sum-row-1 {
+    background-color: #f8fafc;
+    font-size: 6.9pt;
+    font-weight: bold;
+    color: #0f172a;
+    text-align: center;
+}
+.sum-row-2 {
+    background-color: #f1f5f9;
+    font-size: 6.9pt;
+    font-weight: bold;
+    color: #0f172a;
+    text-align: center;
+}
+.marks-tbl {
+    width: 100%;
+    border-collapse: collapse;
+    border: 1pt solid #1e293b;
+    margin-bottom: 5pt;
+}
+.marks-tbl th {
+    background-color: #f1f5f9;
+    border: 0.45pt solid #64748b;
+    padding: 2.5pt 3pt;
+    font-size: 6.2pt;
+    font-weight: bold;
+    color: #0f172a;
+    text-transform: uppercase;
+    vertical-align: middle;
+}
+.marks-tbl td {
+    border: 0.4pt solid #64748b;
+    padding: 2.5pt 3.2pt;
+    vertical-align: top;
+    font-size: 7.1pt;
+    color: #0f172a;
+}
+.zebra td {
+    background-color: #f8fafc;
+}
+.grand-total td {
+    background-color: #f1f5f9;
+    border-top: 1pt solid #1e293b;
+    font-weight: bold;
+    font-size: 7pt;
+    color: #0f172a;
+    vertical-align: middle;
+    padding: 3pt;
+}
+.q-stem {
+    font-size: 7.1pt;
+    line-height: 1.35;
+    color: #0f172a;
+    margin-bottom: 2pt;
+}
+.q-resp {
+    font-size: 6.8pt;
+    line-height: 1.32;
+    color: #0f172a;
+    margin-bottom: 1.5pt;
+}
+.q-resp-empty {
+    font-size: 6.7pt;
+    font-style: italic;
+    color: #64748b;
+    margin-bottom: 1.5pt;
+}
+.q-key {
+    font-size: 6.6pt;
+    line-height: 1.3;
+    color: #334155;
+    margin-top: 1.2pt;
+}
+.q-feedback {
+    font-size: 6.4pt;
+    line-height: 1.28;
+    color: #475569;
+    margin-top: 1pt;
+}
+.q-neg {
+    font-size: 6.2pt;
+    color: #842029;
+    font-weight: bold;
+}
+.case-box {
+    border-left: 2pt solid #0284c7;
+    background-color: #f0f9ff;
+    padding: 2.5pt 5pt;
+    margin: 2pt 0 2.5pt 0;
+    font-size: 6.4pt;
+    font-style: italic;
+    color: #0f172a;
+}
+.diagram-wrap {
+    text-align: center;
+    margin: 2.5pt 0;
+}
+.diagram-frame-tbl {
+    margin: 0 auto;
+    border-collapse: collapse;
+}
+.diagram-frame-tbl td {
+    border: 0.5pt solid #cbd5e1;
+    padding: 2pt;
+    text-align: center;
+}
+.diagram-caption {
+    font-size: 6pt;
+    font-style: italic;
+    color: #475569;
+    margin-top: 1pt;
+}
+.data-table {
+    width: 98%;
+    border-collapse: collapse;
+    margin: 2pt 0;
+    font-size: 6.3pt;
+}
+.data-table th {
+    background-color: #f1f5f9;
+    border: 0.4pt solid #94a3b8;
+    padding: 1.8pt 3pt;
+    font-weight: bold;
+    color: #000000;
+}
+.data-table td {
+    border: 0.4pt solid #cbd5e1;
+    padding: 1.6pt 3pt;
+    color: #000000;
+}
+.special-box {
+    border: 0.5pt solid #cbd5e1;
+    background-color: #f8fafc;
+    padding: 2.5pt 4pt;
+    margin: 2pt 0;
+    font-size: 6.4pt;
+}
+.code-box {
+    border: 0.5pt solid #cbd5e1;
+    background-color: #f1f5f9;
+    padding: 2.5pt 4pt;
+    margin: 2pt 0;
+    font-family: monospace;
+    font-size: 6.2pt;
+    white-space: pre-wrap;
+}
+.legend-box {
+    width: 100%;
+    border-collapse: collapse;
+    border: 0.6pt solid #94a3b8;
+    background-color: #f8fafc;
+    margin-bottom: 5pt;
+}
+.legend-box td {
+    padding: 2.2pt 4pt;
+    font-size: 6pt;
+    color: #334155;
+    border: none;
+}
+.sig-tbl {
+    width: 100%;
+    border-collapse: collapse;
+    border: 0.8pt solid #1e293b;
+}
+.sig-tbl th {
+    background-color: #f1f5f9;
+    border: 0.45pt solid #64748b;
+    padding: 2.2pt 3pt;
+    font-size: 6.5pt;
+    font-weight: bold;
+    color: #0f172a;
+    text-align: center;
+}
+.sig-tbl td {
+    border-left: 0.45pt solid #64748b;
+    border-right: 0.45pt solid #64748b;
+    padding: 4pt;
+    text-align: center;
+    vertical-align: middle;
+    font-size: 6.1pt;
+    color: #475569;
+}
+.seal-box {
+    width: 78%;
+    margin: 0 auto;
+    border-collapse: collapse;
+    border: 0.8pt solid #1e293b;
+    background-color: #f1f5f9;
+}
+.seal-box td {
+    border: none;
+    padding: 2pt 3pt;
+    text-align: center;
+    font-size: 5.8pt;
+    color: #334155;
+}
+.statutory-cell {
+    background-color: #f1f5f9;
+    border-top: 0.5pt solid #1e293b;
+    font-size: 5.8pt;
+    color: #475569;
+    text-align: center;
+    padding: 2.5pt 4pt;
+}
+.rtl {
+    direction: rtl;
+    text-align: right;
+}
+.mat-tbl {
+    display: inline-table;
+    border-collapse: collapse;
+    vertical-align: middle;
+    margin: 1pt 2pt;
+}
+.mat-tbl td {
+    border: none;
+    padding: 0.8pt 2.5pt;
+    text-align: center;
+    font-size: 6.8pt;
+    line-height: 1.1;
+    color: #000000;
+}
+.mat-tbl td.mat-br-l {
+    border-left: 1pt solid #000000;
+    border-top: 1pt solid #000000;
+    border-bottom: 1pt solid #000000;
+    width: 2.5pt;
+    padding: 0;
+}
+.mat-tbl td.mat-br-r {
+    border-right: 1pt solid #000000;
+    border-top: 1pt solid #000000;
+    border-bottom: 1pt solid #000000;
+    width: 2.5pt;
+    padding: 0;
+}
+.mat-tbl td.mat-det-l {
+    border-left: 0.9pt solid #000000;
+    width: 2pt;
+    padding: 0;
+}
+.mat-tbl td.mat-det-r {
+    border-right: 0.9pt solid #000000;
+    width: 2pt;
+    padding: 0;
+}
+.mat-tbl td.mat-dbl-l {
+    border-left: 1.8pt double #000000;
+    width: 2.5pt;
+    padding: 0;
+}
+.mat-tbl td.mat-dbl-r {
+    border-right: 1.8pt double #000000;
+    width: 2.5pt;
+    padding: 0;
+}
+.mat-tbl td.mat-case-l {
+    border-left: 1.2pt solid #000000;
+    width: 3pt;
+    padding: 0;
+}
+.mat-tbl td.mat-case-cell {
+    text-align: left;
+    padding: 0.8pt 3.5pt;
+}
+.math-block-tbl {
+    border-collapse: collapse;
+    margin: 2pt 0;
+}
+.math-block-tbl td {
+    border: none;
+    padding: 1pt 0;
+    vertical-align: middle;
+}
+"""
 
 
 class StudentScorecardPdfService:
     """
     Compiles an official, state-board style Statement of Marks and Certificate
-    for a student's examination attempt.
+    using PyMuPDF Story + the shared `ExamPaperPdfService` math/table/diagram pipeline.
     """
-
-    # Official State Board Color Palette (High-contrast, institutional, zero startup gradients)
-    COLOR_PRIMARY_NAVY = colors.HexColor("#0F172A")    # Deep Board Slate / Navy
-    COLOR_BORDER_FRAME = colors.HexColor("#1E293B")    # Slate 800
-    COLOR_BORDER_GRID = colors.HexColor("#64748B")     # Slate 500
-    COLOR_BORDER_LIGHT = colors.HexColor("#94A3B8")    # Slate 400
-    COLOR_BG_HEADER = colors.HexColor("#F1F5F9")      # Board Grey Tint
-    COLOR_BG_ZEBRA = colors.HexColor("#F8FAFC")       # Subtle alternating row
-    COLOR_PASS = colors.HexColor("#0F5132")           # Formal Dark Green
-    COLOR_FAIL = colors.HexColor("#842029")           # Formal Dark Red
 
     def __init__(self, attempt: Any):
         self.attempt = attempt
@@ -218,295 +459,107 @@ class StudentScorecardPdfService:
         self.paper_version = self.delivery.paper_version
         self.paper = self.paper_version.paper
         self.student = attempt.student
+        self._pdf_helper = ExamPaperPdfService()
 
-    def generate(self) -> bytes:
-        buffer = io.BytesIO()
-
-        # Margins: 14mm to ensure flowables stay well within the double border frame
-        margin = 13.5 * mm
-        doc = SimpleDocTemplate(
-            buffer,
-            pagesize=A4,
-            leftMargin=margin,
-            rightMargin=margin,
-            topMargin=margin,
-            bottomMargin=margin,
+    def _render_rich(self, text: Any, *, font_size_pt: float = 7.1) -> str:
+        return ExamPaperPdfService._render_text_to_html(
+            text,
+            asset_dir=self._pdf_helper._ensure_asset_dir(),
+            font_size_pt=font_size_pt,
         )
 
-        printable_width = A4[0] - (2 * margin)
+    def _render_blocks(self, text: str, *, font_size_pt: float = 7.1, is_rtl: bool = False) -> str:
+        """Render prose + Markdown tables + 2-col Match tables + code + SMILES/cladogram/map blocks."""
+        blocks = self._pdf_helper.docx_helper._parse_content_blocks(text or "")
+        if not blocks or (len(blocks) == 1 and blocks[0].get("type") == "text"):
+            return self._render_rich(text, font_size_pt=font_size_pt)
 
-        styles = self._build_styles()
-        story: List[Any] = []
+        rtl_cls = " rtl" if is_rtl else ""
+        parts: List[str] = []
+        for idx, blk in enumerate(blocks):
+            btype = blk.get("type")
+            if btype == "table":
+                headers = blk.get("headers") or []
+                rows = blk.get("rows") or []
+                ths = "".join(f"<th>{self._render_rich(h, font_size_pt=6.4)}</th>" for h in headers)
+                trs = []
+                for row in rows:
+                    tds = "".join(
+                        f"<td>{self._render_rich(row[i] if i < len(row) else '', font_size_pt=6.3)}</td>"
+                        for i in range(len(headers))
+                    )
+                    trs.append(f"<tr>{tds}</tr>")
+                parts.append(
+                    f'<table class="data-table"><thead><tr>{ths}</tr></thead>'
+                    f'<tbody>{"".join(trs)}</tbody></table>'
+                )
+            elif btype == "code":
+                lang = str(blk.get("lang") or "").strip().upper()
+                hdr = f"<div><b>[{html.escape(lang)} CODE]</b></div>" if lang else ""
+                parts.append(f'<div class="code-box">{hdr}{html.escape(blk.get("content", ""))}</div>')
+            elif btype == "chemical":
+                smiles = str(blk.get("content") or "").strip()
+                parts.append(
+                    f'<div class="special-box"><b>Chemical Structure (SMILES):</b> '
+                    f"<code>{html.escape(smiles)}</code></div>"
+                )
+            elif btype in ("cladogram", "map"):
+                title = "Cladogram / Lineage" if btype == "cladogram" else "Map Work Features"
+                parts.append(
+                    f'<div class="special-box"><b>{title}:</b><br/>'
+                    f'{self._render_rich(blk.get("content", ""), font_size_pt=6.4)}</div>'
+                )
+            elif idx == 0:
+                # Keep lead prose inline with Q01. / Reference Key: label
+                parts.append(self._render_rich(blk.get("content", ""), font_size_pt=font_size_pt))
+            else:
+                parts.append(
+                    f'<div class="{rtl_cls.strip()}">'
+                    f'{self._render_rich(blk.get("content", ""), font_size_pt=font_size_pt)}</div>'
+                )
+        return "".join(parts)
 
-        # 1. State Board Official Header
-        story.extend(self._build_board_header(styles, printable_width))
-        story.append(Spacer(1, 2.5 * mm))
+    def _format_answer_value(
+        self,
+        raw_val: Any,
+        *,
+        options: Optional[Dict[str, Any]] = None,
+        question_type: str = "",
+        font_size_pt: float = 6.7,
+    ) -> str:
+        """Format MCQ keys, dict/Match pairs, or free-form math/chem/table responses."""
+        if isinstance(raw_val, dict):
+            rows = [
+                f"<b>{html.escape(str(k))}</b> &rarr; {self._render_rich(v, font_size_pt=font_size_pt)}"
+                for k, v in raw_val.items()
+            ]
+            return "<br/>".join(rows)
 
-        # 2. Candidate & Institutional Index Grid (Framed Board Table)
-        story.append(self._build_candidate_grid(styles, printable_width))
-        story.append(Spacer(1, 3.5 * mm))
+        s = str(raw_val or "").strip()
+        if not s:
+            return ""
 
-        # 3. Board Performance Summary Box (Tabular Statement)
-        story.append(self._build_summary_statement(styles, printable_width))
-        story.append(Spacer(1, 4 * mm))
+        norm_key = re.sub(r"[().\s]+$", "", s.upper())
+        if isinstance(options, dict) and (question_type == "MCQ" or s in options or norm_key in options):
+            matched = options.get(s) if s in options else options.get(norm_key)
+            if matched is not None:
+                return f"Option ({html.escape(norm_key)}) &mdash; {self._render_rich(matched, font_size_pt=font_size_pt)}"
 
-        # 4. Itemized Statement of Marks & Question-by-Question Evaluation Table
-        story.extend(self._build_statement_of_marks_table(styles, printable_width))
-        story.append(Spacer(1, 4 * mm))
+        return self._render_blocks(s, font_size_pt=font_size_pt, is_rtl=self._pdf_helper.docx_helper._is_rtl_text(s))
 
-        # 5. Grading Legend & Statutory Regulations
-        story.append(self._build_grading_scale_box(styles, printable_width))
-        story.append(Spacer(1, 4 * mm))
-
-        # 6. Official Signatures & Institutional Seal Block
-        story.append(self._build_official_signatures(styles, printable_width))
-
-        # Build with OfficialBoardCanvas
-        def make_canvas(*args, **kwargs):
-            canv = OfficialBoardCanvas(*args, **kwargs)
-            canv._header_paper_title = f"{self.paper.title} — STATEMENT OF MARKS"
-            roll_str = f"Roll #{self.student.roll_number}" if getattr(self.student, "roll_number", None) else ""
-            canv._header_student_tag = f"{self.student.get_full_name() or self.student.username} {roll_str}".strip()
-
-            hash_src = f"{self.attempt.id}:{self.student.id}:{self.attempt.score}:{self.attempt.submitted_at}"
-            v_hash = hashlib.sha256(hash_src.encode("utf-8")).hexdigest()[:12].upper()
-            school = getattr(self.paper, "school", None) or getattr(self.delivery.target_class, "school", None)
-            school_abbr = "".join(w[0] for w in (school.name if school else "GSEB").split() if w.isalnum())[:5].upper()
-            canv._footer_system_stamp = (
-                f"GOVERNMENT OF GUJARAT • {school_abbr} STATUTORY EXAMINATION RECORD • CERT. ID: {school_abbr}-{v_hash}"
-            )
-            return canv
-
-        doc.build(story, canvasmaker=make_canvas)
-
-        pdf_bytes = buffer.getvalue()
-        buffer.close()
-        return pdf_bytes
-
-    def _build_styles(self) -> Dict[str, ParagraphStyle]:
-        styles: Dict[str, ParagraphStyle] = {
-            "BoardTitle": ParagraphStyle(
-                "BoardTitle",
-                fontName="Helvetica-Bold",
-                fontSize=12.5,
-                leading=15,
-                textColor=self.COLOR_PRIMARY_NAVY,
-                alignment=1,  # Center
-            ),
-            "BoardSubTitle": ParagraphStyle(
-                "BoardSubTitle",
-                fontName="Helvetica-Bold",
-                fontSize=9.5,
-                leading=12,
-                textColor=colors.HexColor("#1E293B"),
-                alignment=1,
-            ),
-            "GujaratiSub": ParagraphStyle(
-                "GujaratiSub",
-                fontName="Helvetica",
-                fontSize=7.5,
-                leading=10,
-                textColor=colors.HexColor("#475569"),
-                alignment=1,
-            ),
-            "CertificateType": ParagraphStyle(
-                "CertificateType",
-                fontName="Helvetica-Bold",
-                fontSize=8.5,
-                leading=11,
-                textColor=self.COLOR_PRIMARY_NAVY,
-                alignment=1,
-            ),
-            "GridHeader": ParagraphStyle(
-                "GridHeader",
-                fontName="Helvetica-Bold",
-                fontSize=6.5,
-                leading=8.5,
-                textColor=colors.HexColor("#334155"),
-                alignment=0,
-            ),
-            "GridHeaderCenter": ParagraphStyle(
-                "GridHeaderCenter",
-                fontName="Helvetica-Bold",
-                fontSize=6.5,
-                leading=8.5,
-                textColor=colors.HexColor("#334155"),
-                alignment=1,
-            ),
-            "GridValue": ParagraphStyle(
-                "GridValue",
-                fontName="Helvetica-Bold",
-                fontSize=8,
-                leading=10.5,
-                textColor=self.COLOR_PRIMARY_NAVY,
-                alignment=0,
-            ),
-            "GridValueCenter": ParagraphStyle(
-                "GridValueCenter",
-                fontName="Helvetica-Bold",
-                fontSize=8,
-                leading=10.5,
-                textColor=self.COLOR_PRIMARY_NAVY,
-                alignment=1,
-            ),
-            "TableHdr": ParagraphStyle(
-                "TableHdr",
-                fontName="Helvetica-Bold",
-                fontSize=6.8,
-                leading=8.5,
-                textColor=self.COLOR_PRIMARY_NAVY,
-                alignment=0,
-            ),
-            "TableHdrCenter": ParagraphStyle(
-                "TableHdrCenter",
-                fontName="Helvetica-Bold",
-                fontSize=6.8,
-                leading=8.5,
-                textColor=self.COLOR_PRIMARY_NAVY,
-                alignment=1,
-            ),
-            "CellText": ParagraphStyle(
-                "CellText",
-                fontName="Helvetica",
-                fontSize=7.5,
-                leading=9.5,
-                textColor=colors.HexColor("#0F172A"),
-            ),
-            "CellTextBold": ParagraphStyle(
-                "CellTextBold",
-                fontName="Helvetica-Bold",
-                fontSize=7.5,
-                leading=9.5,
-                textColor=colors.HexColor("#0F172A"),
-                alignment=1,
-            ),
-            "QNum": ParagraphStyle(
-                "QNum",
-                fontName="Helvetica-Bold",
-                fontSize=7.5,
-                leading=9.5,
-                textColor=self.COLOR_PRIMARY_NAVY,
-                alignment=1,
-            ),
-            "QType": ParagraphStyle(
-                "QType",
-                fontName="Helvetica",
-                fontSize=6.5,
-                leading=8.5,
-                textColor=colors.HexColor("#475569"),
-                alignment=1,
-            ),
-            "QText": ParagraphStyle(
-                "QText",
-                fontName="Helvetica",
-                fontSize=7.2,
-                leading=9.5,
-                textColor=colors.HexColor("#0F172A"),
-            ),
-            "QAnswerAttempted": ParagraphStyle(
-                "QAnswerAttempted",
-                fontName="Helvetica",
-                fontSize=7,
-                leading=9,
-                textColor=colors.HexColor("#0F172A"),
-            ),
-            "QAnswerUnattempted": ParagraphStyle(
-                "QAnswerUnattempted",
-                fontName="Helvetica-Oblique",
-                fontSize=7,
-                leading=9,
-                textColor=colors.HexColor("#64748B"),
-            ),
-            "QKey": ParagraphStyle(
-                "QKey",
-                fontName="Helvetica",
-                fontSize=6.8,
-                leading=8.8,
-                textColor=colors.HexColor("#334155"),
-            ),
-            "StatutoryNotice": ParagraphStyle(
-                "StatutoryNotice",
-                fontName="Helvetica",
-                fontSize=6.2,
-                leading=8,
-                textColor=colors.HexColor("#475569"),
-                alignment=1,
-            ),
-            "SignTitle": ParagraphStyle(
-                "SignTitle",
-                fontName="Helvetica-Bold",
-                fontSize=7,
-                leading=9,
-                textColor=self.COLOR_PRIMARY_NAVY,
-                alignment=1,
-            ),
-            "SignSub": ParagraphStyle(
-                "SignSub",
-                fontName="Helvetica",
-                fontSize=6.5,
-                leading=8.5,
-                textColor=colors.HexColor("#475569"),
-                alignment=1,
-            ),
-            "SealTitle": ParagraphStyle(
-                "SealTitle",
-                fontName="Helvetica-Bold",
-                fontSize=7,
-                leading=9,
-                textColor=self.COLOR_PRIMARY_NAVY,
-                alignment=1,
-            ),
-            "SealSub": ParagraphStyle(
-                "SealSub",
-                fontName="Helvetica",
-                fontSize=6,
-                leading=8,
-                textColor=colors.HexColor("#475569"),
-                alignment=1,
-            ),
-            "BoardSubTitleSmall": ParagraphStyle(
-                "BoardSubTitleSmall",
-                fontName="Helvetica-Bold",
-                fontSize=6.8,
-                leading=8.8,
-                textColor=colors.HexColor("#334155"),
-                alignment=1,
-            ),
-        }
-        return styles
-
-    def _build_board_header(self, styles: Dict[str, ParagraphStyle], width: float) -> List[Any]:
+    def _build_header_html(self) -> str:
         school = getattr(self.paper, "school", None) or getattr(self.delivery.target_class, "school", None)
-        school_name = school.name if school else "GUJARAT SECONDARY & HIGHER SECONDARY EDUCATION BOARD"
+        school_name = (school.name if school else "GUJARAT SECONDARY & HIGHER SECONDARY EDUCATION BOARD").upper()
+        return (
+            '<div class="hdr">'
+            f'<div class="school-name">{html.escape(school_name)}</div>'
+            '<div class="cert-sub">STATEMENT OF MARKS &amp; ACADEMIC PERFORMANCE CERTIFICATE</div>'
+            '<div class="cert-small">STATE EXAMINATION BOARD &bull; OFFICIAL ACADEMIC EVALUATION RECORD</div>'
+            '<div class="cert-type">SECONDARY / SENIOR SECONDARY SUMMATIVE EXAMINATION &mdash; ACADEMIC SESSION 2025&ndash;2026</div>'
+            "</div>"
+        )
 
-        # Emblem / Header representation
-        items = [
-            Paragraph(f"<b>{escape_pdf_text(school_name).upper()}</b>", styles["BoardTitle"]),
-            Spacer(1, 0.8 * mm),
-            Paragraph("<b>STATEMENT OF MARKS &amp; ACADEMIC PERFORMANCE CERTIFICATE</b>", styles["BoardSubTitle"]),
-            Spacer(1, 0.5 * mm),
-            Paragraph("STATE EXAMINATION BOARD • OFFICIAL ACADEMIC EVALUATION RECORD", styles["BoardSubTitleSmall"]),
-            Spacer(1, 0.8 * mm),
-            Paragraph(
-                "<b>SECONDARY / SENIOR SECONDARY SUMMATIVE EXAMINATION — ACADEMIC SESSION 2025–2026</b>",
-                styles["CertificateType"],
-            ),
-            Spacer(1, 1.2 * mm),
-            HRFlowable(
-                width="100%",
-                thickness=1.2,
-                color=self.COLOR_PRIMARY_NAVY,
-                spaceBefore=1,
-                spaceAfter=1,
-            ),
-        ]
-        return items
-
-    def _build_candidate_grid(self, styles: Dict[str, ParagraphStyle], width: float) -> Table:
-        """
-        Builds the standard framed state board candidate information grid:
-        Seat No, Centre, School Index, GR No, Candidate Name, Class, Paper Name, Date.
-        """
+    def _build_candidate_grid_html(self) -> str:
         full_name = (self.student.get_full_name() or self.student.username).upper()
         roll_no = getattr(self.student, "roll_number", None) or str(self.student.id)
         gr_no = getattr(self.student, "gr_number", None) or f"GR-{self.student.id:04d}"
@@ -516,453 +569,460 @@ class StudentScorecardPdfService:
             or getattr(self.delivery, "target_class", None)
         )
         class_name = class_sec.name.upper() if class_sec else "CLASS X - GENERAL"
+        paper_title = ExamPaperDocxService.clean_paper_title(
+            getattr(self.paper, "title", "EXAMINATION PAPER"),
+            subjects=getattr(self.paper, "subjects", []),
+        ).upper()
 
-        paper_title = self.paper.title.upper()
-        version_label = self.paper_version.version_label
-        mode_label = self.delivery.mode.upper()
+        friendly_set, _ = format_friendly_version_name(
+            self.paper_version.version_label,
+            proficiency_tier=getattr(self.paper_version, "proficiency_tier", None),
+            proficiency_label=getattr(self.paper_version, "proficiency_label", None),
+            variant_index=getattr(self.paper_version, "variant_index", None),
+        )
+        mode_label = str(self.delivery.mode or "ONLINE").upper()
         exam_date = (
             self.attempt.submitted_at.strftime("%d-%b-%Y").upper()
             if self.attempt.submitted_at
             else timezone.now().strftime("%d-%b-%Y").upper()
         )
 
-        col_w = [width * 0.20, width * 0.16, width * 0.20, width * 0.24, width * 0.20]
-
-        data = [
-            # Row 1: Labels
-            [
-                Paragraph("SEAT / ROLL NO.", styles["GridHeaderCenter"]),
-                Paragraph("CENTRE CODE", styles["GridHeaderCenter"]),
-                Paragraph("SCHOOL INDEX", styles["GridHeaderCenter"]),
-                Paragraph("REGISTRATION NO. (G.R.)", styles["GridHeaderCenter"]),
-                Paragraph("CANDIDATE TYPE", styles["GridHeaderCenter"]),
-            ],
-            # Row 2: Values
-            [
-                Paragraph(f"<b>{escape_pdf_text(roll_no)}</b>", styles["GridValueCenter"]),
-                Paragraph("<b>012</b>", styles["GridValueCenter"]),
-                Paragraph("<b>54.012</b>", styles["GridValueCenter"]),
-                Paragraph(f"<b>{escape_pdf_text(gr_no)}</b>", styles["GridValueCenter"]),
-                Paragraph("<b>REGULAR</b>", styles["GridValueCenter"]),
-            ],
-            # Row 3: Name & Class
-            [
-                Paragraph("CANDIDATE'S FULL NAME (SURNAME FIRST)", styles["GridHeader"]),
-                "", "",  # Spanned
-                Paragraph("CLASS &amp; DIVISION", styles["GridHeaderCenter"]),
-                Paragraph("EXAM MEDIUM", styles["GridHeaderCenter"]),
-            ],
-            # Row 4: Name Values
-            [
-                Paragraph(f"<b>{escape_pdf_text(full_name)}</b>", styles["GridValue"]),
-                "", "",
-                Paragraph(f"<b>{escape_pdf_text(class_name)}</b>", styles["GridValueCenter"]),
-                Paragraph("<b>ENGLISH</b>", styles["GridValueCenter"]),
-            ],
-            # Row 5: Examination Paper
-            [
-                Paragraph("SUBJECT / EXAMINATION PAPER", styles["GridHeader"]),
-                "", "",
-                Paragraph("DELIVERY / VERSION", styles["GridHeaderCenter"]),
-                Paragraph("DATE OF EXAM", styles["GridHeaderCenter"]),
-            ],
-            # Row 6: Paper Values
-            [
-                Paragraph(f"<b>{escape_pdf_text(paper_title)}</b>", styles["GridValue"]),
-                "", "",
-                Paragraph(f"<b>v{version_label} • {mode_label}</b>", styles["GridValueCenter"]),
-                Paragraph(f"<b>{exam_date}</b>", styles["GridValueCenter"]),
-            ],
-        ]
-
-        table = Table(data, colWidths=col_w)
-        table.setStyle(
-            TableStyle([
-                # Outer and inner border
-                ("BOX", (0, 0), (-1, -1), 1.0, self.COLOR_BORDER_FRAME),
-                ("INNERGRID", (0, 0), (-1, -1), 0.5, self.COLOR_BORDER_GRID),
-                # Spans for Candidate Full Name and Paper Title
-                ("SPAN", (0, 2), (2, 2)),
-                ("SPAN", (0, 3), (2, 3)),
-                ("SPAN", (0, 4), (2, 4)),
-                ("SPAN", (0, 5), (2, 5)),
-                # Headers background
-                ("BACKGROUND", (0, 0), (-1, 0), self.COLOR_BG_HEADER),
-                ("BACKGROUND", (0, 2), (-1, 2), self.COLOR_BG_HEADER),
-                ("BACKGROUND", (0, 4), (-1, 4), self.COLOR_BG_HEADER),
-                # Compact padding
-                ("TOPPADDING", (0, 0), (-1, -1), 2.5),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
-                ("LEFTPADDING", (0, 0), (-1, -1), 4),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ])
+        return (
+            '<table class="board-tbl">'
+            "<tr>"
+            '<td class="lbl-cell c" width="20%">SEAT / ROLL NO.</td>'
+            '<td class="lbl-cell c" width="16%">CENTRE CODE</td>'
+            '<td class="lbl-cell c" width="20%">SCHOOL INDEX</td>'
+            '<td class="lbl-cell c" width="24%">REGISTRATION NO. (G.R.)</td>'
+            '<td class="lbl-cell c" width="20%">CANDIDATE TYPE</td>'
+            "</tr>"
+            "<tr>"
+            f'<td class="val-cell c">{html.escape(str(roll_no))}</td>'
+            '<td class="val-cell c">012</td>'
+            '<td class="val-cell c">54.012</td>'
+            f'<td class="val-cell c">{html.escape(str(gr_no))}</td>'
+            '<td class="val-cell c">REGULAR</td>'
+            "</tr>"
+            "<tr>"
+            '<td class="lbl-cell l" colspan="3">CANDIDATE\'S FULL NAME (SURNAME FIRST)</td>'
+            '<td class="lbl-cell c">CLASS &amp; DIVISION</td>'
+            '<td class="lbl-cell c">EXAM MEDIUM</td>'
+            "</tr>"
+            "<tr>"
+            f'<td class="val-cell l" colspan="3">{html.escape(full_name)}</td>'
+            f'<td class="val-cell c">{html.escape(class_name)}</td>'
+            '<td class="val-cell c">ENGLISH</td>'
+            "</tr>"
+            "<tr>"
+            '<td class="lbl-cell l" colspan="3">SUBJECT / EXAMINATION PAPER</td>'
+            '<td class="lbl-cell c">DELIVERY / VERSION</td>'
+            '<td class="lbl-cell c">DATE OF EXAM</td>'
+            "</tr>"
+            "<tr>"
+            f'<td class="val-cell l" colspan="3">{html.escape(paper_title)}</td>'
+            f'<td class="val-cell c">{html.escape(f"{friendly_set} • {mode_label}".upper())}</td>'
+            f'<td class="val-cell c">{html.escape(exam_date)}</td>'
+            "</tr>"
+            "</table>"
         )
-        return table
 
-    def _build_summary_statement(self, styles: Dict[str, ParagraphStyle], width: float) -> Table:
-        """
-        Builds the board summary statement table:
-        Grand Total, Minimum Passing, Total Scored, Percentage, Grade, and Classification.
-        """
+    def _build_summary_html(self) -> str:
         score_val = float(self.attempt.score) if self.attempt.score is not None else 0.0
         max_score = float(self.attempt.max_score) if self.attempt.max_score else 0.0
         min_pass = round(max_score * 0.33, 2)
         pct = (score_val / max_score * 100.0) if max_score > 0 else 0.0
-
         grade_code, result_classification = compute_board_grade(pct)
 
         words_scored = marks_to_words(score_val)
         words_max = marks_to_words(max_score)
+        status_label = "QUALIFIED" if score_val >= min_pass else "ELIGIBLE FOR IMPROVEMENT"
 
-        col_w = [width * 0.20, width * 0.16, width * 0.16, width * 0.16, width * 0.12, width * 0.20]
-
-        data = [
-            [
-                Paragraph("TOTAL MARKS OBTAINED", styles["GridHeaderCenter"]),
-                Paragraph("MAXIMUM MARKS", styles["GridHeaderCenter"]),
-                Paragraph("MIN. PASS (33%)", styles["GridHeaderCenter"]),
-                Paragraph("PERCENTAGE", styles["GridHeaderCenter"]),
-                Paragraph("GRADE", styles["GridHeaderCenter"]),
-                Paragraph("EXAMINATION STATUS", styles["GridHeaderCenter"]),
-            ],
-            [
-                Paragraph(f"<b>{score_val:g}</b>", styles["GridValueCenter"]),
-                Paragraph(f"<b>{max_score:g}</b>", styles["GridValueCenter"]),
-                Paragraph(f"<b>{min_pass:g}</b>", styles["GridValueCenter"]),
-                Paragraph(f"<b>{pct:.2f}%</b>", styles["GridValueCenter"]),
-                Paragraph(f"<b>{grade_code}</b>", styles["GridValueCenter"]),
-                Paragraph(f"<b>{'QUALIFIED' if score_val >= min_pass else 'ELIGIBLE FOR IMPROVEMENT'}</b>", styles["GridValueCenter"]),
-            ],
-            [
-                Paragraph(
-                    f"<b>TOTAL MARKS IN WORDS :</b> {words_scored} OUT OF {words_max}",
-                    styles["CellTextBold"],
-                ),
-                "", "", "", "", "",
-            ],
-            [
-                Paragraph(
-                    f"<b>FINAL CLASSIFICATION :</b> {result_classification}",
-                    styles["CellTextBold"],
-                ),
-                "", "", "", "", "",
-            ],
-        ]
-
-        table = Table(data, colWidths=col_w)
-        table.setStyle(
-            TableStyle([
-                ("BOX", (0, 0), (-1, -1), 1.0, self.COLOR_BORDER_FRAME),
-                ("INNERGRID", (0, 0), (-1, 1), 0.5, self.COLOR_BORDER_GRID),
-                ("SPAN", (0, 2), (-1, 2)),
-                ("SPAN", (0, 3), (-1, 3)),
-                ("BACKGROUND", (0, 0), (-1, 0), self.COLOR_BG_HEADER),
-                ("BACKGROUND", (0, 2), (-1, 2), colors.HexColor("#F8FAFC")),
-                ("BACKGROUND", (0, 3), (-1, 3), colors.HexColor("#F1F5F9")),
-                ("LINEBELOW", (0, 1), (-1, 1), 0.75, self.COLOR_BORDER_FRAME),
-                ("LINEBELOW", (0, 2), (-1, 2), 0.5, self.COLOR_BORDER_GRID),
-                ("TOPPADDING", (0, 0), (-1, -1), 2.5),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
-                ("LEFTPADDING", (0, 0), (-1, -1), 4),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ])
+        return (
+            '<table class="board-tbl">'
+            "<tr>"
+            '<td class="lbl-cell c" width="19%">TOTAL MARKS OBTAINED</td>'
+            '<td class="lbl-cell c" width="15%">MAXIMUM MARKS</td>'
+            '<td class="lbl-cell c" width="15%">MIN. PASS (33%)</td>'
+            '<td class="lbl-cell c" width="15%">PERCENTAGE</td>'
+            '<td class="lbl-cell c" width="11%">GRADE</td>'
+            '<td class="lbl-cell c" width="25%">EXAMINATION STATUS</td>'
+            "</tr>"
+            "<tr>"
+            f'<td class="val-cell c">{score_val:g}</td>'
+            f'<td class="val-cell c">{max_score:g}</td>'
+            f'<td class="val-cell c">{min_pass:g}</td>'
+            f'<td class="val-cell c">{pct:.2f}%</td>'
+            f'<td class="val-cell c">{html.escape(grade_code)}</td>'
+            f'<td class="val-cell c">{html.escape(status_label)}</td>'
+            "</tr>"
+            f'<tr><td class="sum-row-1" colspan="6">TOTAL MARKS IN WORDS : {html.escape(words_scored)} OUT OF {html.escape(words_max)}</td></tr>'
+            f'<tr><td class="sum-row-2" colspan="6">FINAL CLASSIFICATION : {html.escape(result_classification)}</td></tr>'
+            "</table>"
         )
-        return table
 
-    def _build_statement_of_marks_table(self, styles: Dict[str, ParagraphStyle], width: float) -> List[Any]:
-        """
-        Builds the board statement table of itemized question performance.
-        Accurately maps student responses using question_id (fixing the unattempted bug!).
-        """
-        items: List[Any] = []
-
-        # Table Column Widths calculated dynamically to match printable width exactly (Sum = width):
-        # Sr.(26), Question Detail(width - 216), Type(32), Max(28), Min(28), Obtained(48), In Words(54)
-        col_w = [26, max(210.0, width - 216), 32, 28, 28, 48, 54]
-
-        table_rows = [
-            [
-                Paragraph("<b>SR.</b>", styles["TableHdrCenter"]),
-                Paragraph("<b>QUESTION SPECIFICATION &amp; CANDIDATE RESPONSE</b>", styles["TableHdr"]),
-                Paragraph("<b>TYPE</b>", styles["TableHdrCenter"]),
-                Paragraph("<b>MAX</b>", styles["TableHdrCenter"]),
-                Paragraph("<b>MIN</b>", styles["TableHdrCenter"]),
-                Paragraph("<b>OBTAINED</b>", styles["TableHdrCenter"]),
-                Paragraph("<b>IN WORDS</b>", styles["TableHdrCenter"]),
-            ]
-        ]
-
-        row_styles = [
-            ("BACKGROUND", (0, 0), (-1, 0), self.COLOR_BG_HEADER),
-            ("BOX", (0, 0), (-1, -1), 1.0, self.COLOR_BORDER_FRAME),
-            ("INNERGRID", (0, 0), (-1, -1), 0.4, self.COLOR_BORDER_GRID),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("TOPPADDING", (0, 0), (-1, -1), 3),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-            ("LEFTPADDING", (0, 0), (-1, -1), 3),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 3),
-        ]
-
-        # ── BULLETPROOF ANSWER RETRIEVAL (Fixes the unattempted bug) ──
-        # 1. Map by question_id integer
+    def _build_marks_table_html(self) -> str:
         answers_list = list(self.attempt.answers.all().order_by("id"))
-        answers_by_qid: Dict[int, Any] = {}
-        for ans in answers_list:
-            if ans.question_id is not None:
-                answers_by_qid[int(ans.question_id)] = ans
-
+        answers_by_qid: Dict[int, Any] = {
+            int(ans.question_id): ans for ans in answers_list if ans.question_id is not None
+        }
         snapshot = self.paper_version.question_snapshot or []
-
-        # If snapshot is empty, fallback to the answers' snapshots
         if not snapshot and answers_list:
             snapshot = [ans.question_snapshot for ans in answers_list if ans.question_snapshot]
 
+        rows_html: List[str] = []
         total_max_marks = 0.0
         total_scored_marks = 0.0
 
         for idx, q in enumerate(snapshot, start=1):
-            # Extract question_id supporting both 'question_id' and 'id'
             raw_qid = q.get("question_id") or q.get("id")
             qid_int = int(raw_qid) if raw_qid is not None else None
 
-            # Look up answer by question_id or by positional index
             ans = None
             if qid_int is not None and qid_int in answers_by_qid:
                 ans = answers_by_qid[qid_int]
             elif idx - 1 < len(answers_list):
                 ans = answers_list[idx - 1]
 
-            q_type = str(q.get("question_type", "")).upper()
-            q_text = escape_pdf_text(q.get("question_text", ""))
-            max_m = float(q.get("marks", 1))
+            ans_snap = getattr(ans, "question_snapshot", None) or {}
+            q_type = str(q.get("question_type") or ans_snap.get("question_type") or "").upper()
+            q_text_raw = str(q.get("question_text") or ans_snap.get("question_text") or "")
+            is_rtl = self._pdf_helper.docx_helper._is_rtl_text(q_text_raw)
+            rtl_cls = " rtl" if is_rtl else ""
+
+            max_m = float(q.get("marks", ans_snap.get("marks", 1)))
             min_m = round(max_m * 0.33, 2)
             total_max_marks += max_m
 
-            # Options dictionary for MCQs
-            options = q.get("options")
-            if not isinstance(options, dict) and ans and isinstance(ans.question_snapshot.get("options"), dict):
-                options = ans.question_snapshot.get("options")
+            options = q.get("options") if isinstance(q.get("options"), dict) else ans_snap.get("options")
+            passage = str(q.get("case_study_passage") or ans_snap.get("case_study_passage") or "").strip()
+            diagram = q.get("diagram") if isinstance(q.get("diagram"), dict) else ans_snap.get("diagram")
+            if not isinstance(diagram, dict):
+                diag_url = q.get("diagram_url") or ans_snap.get("diagram_url")
+                if isinstance(diag_url, str) and diag_url.strip():
+                    diagram = {"image_url": diag_url.strip(), "title": q.get("diagram_title") or ""}
 
-            # Check if student attempted the question
+            # Case study passage
+            detail_parts: List[str] = []
+            if passage:
+                p_rtl = self._pdf_helper.docx_helper._is_rtl_text(passage)
+                p_lbl = "مطالعہ عبارت / CASE STUDY:" if p_rtl else "CASE STUDY PASSAGE:"
+                detail_parts.append(
+                    f'<div class="case-box{" rtl" if p_rtl else ""}">'
+                    f"<b>{p_lbl}</b> {self._render_rich(passage, font_size_pt=6.4)}</div>"
+                )
+
+            # Question prompt with full math/chemistry/table rendering
+            detail_parts.append(
+                f'<div class="q-stem{rtl_cls}"><b>Q{idx:02d}.</b> '
+                f"{self._render_blocks(q_text_raw, font_size_pt=7.1, is_rtl=is_rtl)}</div>"
+            )
+
+            # Attached diagram (if any)
+            if isinstance(diagram, dict):
+                cap = ExamPaperDocxService.clean_academic_caption(
+                    diagram.get("title") or diagram.get("caption") or ""
+                )
+                cached = self._pdf_helper._resolve_and_cache_diagram(diagram)
+                if cached:
+                    rel_name, w_pt, h_pt = cached
+                    # Keep diagram compact inside marksheet table cell
+                    if w_pt > 180:
+                        scale = 180.0 / w_pt
+                        w_pt = int(round(w_pt * scale))
+                        h_pt = max(30, int(round(h_pt * scale)))
+                    cap_html = (
+                        f'<div class="diagram-caption">{self._render_rich(cap, font_size_pt=6.0)}</div>'
+                        if cap
+                        else ""
+                    )
+                    detail_parts.append(
+                        '<div class="diagram-wrap">'
+                        '<table class="diagram-frame-tbl" align="center"><tr><td>'
+                        f'<img src="{html.escape(rel_name)}" width="{w_pt}" height="{h_pt}"/>'
+                        f"</td></tr></table>{cap_html}</div>"
+                    )
+
+            # Student response
             student_resp_raw = (ans.student_response if ans else "") or ""
-            student_resp_clean = str(student_resp_raw).strip()
-            has_attempted = len(student_resp_clean) > 0
-
-            # Format student response text
+            has_attempted = len(str(student_resp_raw).strip()) > 0
             if has_attempted:
-                # If MCQ choice matches an option letter
-                if isinstance(options, dict) and student_resp_clean in options:
-                    opt_val = escape_pdf_text(options[student_resp_clean])
-                    resp_display = f"Option ({student_resp_clean}) : {opt_val}"
-                else:
-                    resp_display = escape_pdf_text(student_resp_clean)
+                resp_html = self._format_answer_value(
+                    student_resp_raw,
+                    options=options if isinstance(options, dict) else None,
+                    question_type=q_type,
+                    font_size_pt=6.7,
+                )
+                detail_parts.append(
+                    f'<div class="q-resp{rtl_cls}"><b>Candidate\'s Response:</b> {resp_html}</div>'
+                )
             else:
-                resp_display = "Not Attempted"
+                detail_parts.append(
+                    '<div class="q-resp-empty"><b>Candidate\'s Response:</b> Not Attempted</div>'
+                )
 
-            # Official Correct Key
-            correct_key_raw = q.get("correct_answer") or (ans.question_snapshot.get("correct_answer") if ans else "")
-            if isinstance(options, dict) and str(correct_key_raw) in options:
-                opt_key_val = escape_pdf_text(options[str(correct_key_raw)])
-                key_display = f"Option ({correct_key_raw}) : {opt_key_val}"
-            else:
-                key_display = escape_pdf_text(str(correct_key_raw or "—"))
+            # Reference Key
+            correct_key_raw = q.get("correct_answer")
+            if correct_key_raw is None or str(correct_key_raw).strip() == "":
+                correct_key_raw = ans_snap.get("correct_answer")
+            if correct_key_raw is not None and str(correct_key_raw).strip() not in ("", "—"):
+                key_html = self._format_answer_value(
+                    correct_key_raw,
+                    options=options if isinstance(options, dict) else None,
+                    question_type=q_type,
+                    font_size_pt=6.6,
+                )
+                detail_parts.append(
+                    f'<div class="q-key{rtl_cls}"><b>Reference Key:</b> {key_html}</div>'
+                )
 
-            # Awarded marks
+            # Optional negative marking deduction / AI remark
+            neg_ded = float(getattr(ans, "negative_deduction", 0) or 0) if ans else 0.0
+            if neg_ded > 0:
+                detail_parts.append(
+                    f'<div class="q-neg">Negative Marking Deduction: &minus;{neg_ded:g}</div>'
+                )
+            ai_fb = str(getattr(ans, "ai_feedback", "") or "").strip() if ans else ""
+            if ai_fb and ai_fb.lower() not in ("unanswered", "queued for automated rubric evaluation."):
+                detail_parts.append(
+                    f'<div class="q-feedback"><b>Evaluation Note:</b> '
+                    f"{self._render_rich(ai_fb, font_size_pt=6.3)}</div>"
+                )
+
             awarded = float(ans.marks_awarded) if (ans and ans.marks_awarded is not None) else None
-
             if awarded is not None:
-                total_scored_marks += awarded
+                total_scored_marks += awarded - neg_ded
                 score_str = f"{awarded:g}" if awarded % 1 == 0 else f"{awarded:.1f}"
+                if neg_ded > 0:
+                    score_str = f"{score_str}<br/><span class=\"q-neg\">(&minus;{neg_ded:g})</span>"
                 words_str = marks_to_words(awarded)
             elif not has_attempted:
                 score_str = "0"
                 words_str = "ZERO"
             else:
-                score_str = "—"
+                score_str = "&mdash;"
                 words_str = "PENDING"
 
-            resp_style = styles["QAnswerAttempted"] if has_attempted else styles["QAnswerUnattempted"]
-
-            detail_elements = [
-                Paragraph(f"<b>Q{idx:02d}.</b> {q_text}", styles["QText"]),
-                Spacer(1, 0.8 * mm),
-                Paragraph(
-                    f"<b>Candidate's Response:</b> {resp_display}",
-                    resp_style,
-                ),
-            ]
-            if key_display and key_display != "—":
-                detail_elements.append(Spacer(1, 0.4 * mm))
-                detail_elements.append(
-                    Paragraph(
-                        f"<b>Reference Key:</b> {key_display}",
-                        styles["QKey"],
-                    )
-                )
-
             type_short = "MCQ" if "MCQ" in q_type else ("SHORT" if "SHORT" in q_type else "LONG")
+            row_cls = ' class="zebra"' if idx % 2 == 0 else ""
+            rows_html.append(
+                f"<tr{row_cls}>"
+                f'<td class="c"><b>{idx:02d}</b></td>'
+                f'<td>{"".join(detail_parts)}</td>'
+                f'<td class="c">{type_short}</td>'
+                f'<td class="c"><b>{max_m:g}</b></td>'
+                f'<td class="c">{min_m:g}</td>'
+                f'<td class="c"><b>{score_str}</b></td>'
+                f'<td class="c">{html.escape(words_str)}</td>'
+                "</tr>"
+            )
 
-            table_rows.append([
-                Paragraph(f"{idx:02d}", styles["QNum"]),
-                detail_elements,
-                Paragraph(type_short, styles["QType"]),
-                Paragraph(f"{max_m:g}", styles["CellTextBold"]),
-                Paragraph(f"{min_m:g}", styles["CellText"]),
-                Paragraph(f"<b>{score_str}</b>", styles["CellTextBold"]),
-                Paragraph(words_str, styles["CellText"]),
-            ])
-
-            row_i = len(table_rows) - 1
-            if row_i % 2 == 0:
-                row_styles.append(("BACKGROUND", (0, row_i), (-1, row_i), self.COLOR_BG_ZEBRA))
-
-        # ── GRAND TOTAL ROW ──
+        total_scored_marks = max(0.0, total_scored_marks)
         total_min_pass = round(total_max_marks * 0.33, 2)
         total_words = marks_to_words(total_scored_marks)
 
-        table_rows.append([
-            Paragraph("<b>GRAND TOTAL STATEMENT OF MARKS</b>", styles["CellTextBold"]),
-            "",
-            Paragraph("—", styles["QType"]),
-            Paragraph(f"<b>{total_max_marks:g}</b>", styles["CellTextBold"]),
-            Paragraph(f"<b>{total_min_pass:g}</b>", styles["CellTextBold"]),
-            Paragraph(f"<b>{total_scored_marks:g}</b>", styles["CellTextBold"]),
-            Paragraph(f"<b>{total_words}</b>", styles["CellTextBold"]),
-        ])
-        last_idx = len(table_rows) - 1
-        row_styles.append(("SPAN", (0, last_idx), (1, last_idx)))
-        row_styles.append(("BACKGROUND", (0, last_idx), (-1, last_idx), self.COLOR_BG_HEADER))
-        row_styles.append(("LINEABOVE", (0, last_idx), (-1, last_idx), 1.0, self.COLOR_BORDER_FRAME))
-        row_styles.append(("LEFTPADDING", (0, last_idx), (1, last_idx), 6))
-
-        q_table = Table(table_rows, colWidths=col_w, repeatRows=1)
-        q_table.setStyle(TableStyle(row_styles))
-        items.append(q_table)
-
-        return items
-
-    def _build_grading_scale_box(self, styles: Dict[str, ParagraphStyle], width: float) -> Table:
-        """
-        Builds Gujarat State Board grading scale reference table.
-        """
-        data = [
-            [
-                Paragraph("<b>GSEB / CBSE STATUTORY GRADING SCALE REFERENCE :</b>", styles["GridHeader"]),
-            ],
-            [
-                Paragraph(
-                    "<b>A1:</b> 91–100% (Outstanding) &nbsp;|&nbsp; "
-                    "<b>A2:</b> 81–90% (Excellent) &nbsp;|&nbsp; "
-                    "<b>B1:</b> 71–80% (Very Good) &nbsp;|&nbsp; "
-                    "<b>B2:</b> 61–70% (Good) &nbsp;|&nbsp; "
-                    "<b>C1:</b> 51–60% (Above Average) &nbsp;|&nbsp; "
-                    "<b>C2:</b> 41–50% (Average) &nbsp;|&nbsp; "
-                    "<b>D:</b> 33–40% (Pass Standard) &nbsp;|&nbsp; "
-                    "<b>E1:</b> Below 33% (Eligible for Improvement)",
-                    styles["StatutoryNotice"],
-                ),
-            ],
-        ]
-        table = Table(data, colWidths=[width])
-        table.setStyle(
-            TableStyle([
-                ("BOX", (0, 0), (-1, -1), 0.6, self.COLOR_BORDER_LIGHT),
-                ("BACKGROUND", (0, 0), (-1, -1), self.COLOR_BG_ZEBRA),
-                ("TOPPADDING", (0, 0), (-1, -1), 2),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-                ("LEFTPADDING", (0, 0), (-1, -1), 4),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-            ])
+        return (
+            '<table class="marks-tbl">'
+            "<thead><tr>"
+            '<th width="5%">SR.</th>'
+            '<th width="57%" class="l">QUESTION SPECIFICATION &amp; CANDIDATE RESPONSE</th>'
+            '<th width="7%">TYPE</th>'
+            '<th width="6%">MAX</th>'
+            '<th width="6%">MIN</th>'
+            '<th width="9%">OBTAINED</th>'
+            '<th width="10%">IN WORDS</th>'
+            "</tr></thead>"
+            f'<tbody>{"".join(rows_html)}'
+            '<tr class="grand-total">'
+            '<td colspan="2" class="l">GRAND TOTAL STATEMENT OF MARKS</td>'
+            '<td class="c">&mdash;</td>'
+            f'<td class="c">{total_max_marks:g}</td>'
+            f'<td class="c">{total_min_pass:g}</td>'
+            f'<td class="c">{total_scored_marks:g}</td>'
+            f'<td class="c">{html.escape(total_words)}</td>'
+            "</tr>"
+            "</tbody></table>"
         )
-        return table
 
-    def _build_official_signatures(self, styles: Dict[str, ParagraphStyle], width: float) -> KeepTogether:
-        """
-        Builds the formal board signature blocks and circular seal box.
-        """
-        w_col = width / 3.0
+    def _build_legend_html(self) -> str:
+        return (
+            '<table class="legend-box">'
+            "<tr><td><b>GSEB / CBSE STATUTORY GRADING SCALE REFERENCE :</b></td></tr>"
+            '<tr><td class="c">'
+            "<b>A1:</b> 91&ndash;100% (Outstanding) &nbsp;|&nbsp; "
+            "<b>A2:</b> 81&ndash;90% (Excellent) &nbsp;|&nbsp; "
+            "<b>B1:</b> 71&ndash;80% (Very Good) &nbsp;|&nbsp; "
+            "<b>B2:</b> 61&ndash;70% (Good) &nbsp;|&nbsp; "
+            "<b>C1:</b> 51&ndash;60% (Above Average) &nbsp;|&nbsp; "
+            "<b>C2:</b> 41&ndash;50% (Average) &nbsp;|&nbsp; "
+            "<b>D:</b> 33&ndash;40% (Pass Standard) &nbsp;|&nbsp; "
+            "<b>E1:</b> Below 33% (Eligible for Improvement)"
+            "</td></tr></table>"
+        )
+
+    def _build_signatures_html(self) -> str:
         teacher = self.delivery.created_by
         teacher_name = (teacher.get_full_name() or teacher.username if teacher else "FACULTY EXAMINER").upper()
         now_date = timezone.now().strftime("%d-%b-%Y").upper()
 
-        seal_inner = Table(
-            [
-                [Paragraph("<b>OFFICIAL BOARD SEAL</b>", styles["SealTitle"])],
-                [Paragraph("GOVT. RECOGNIZED", styles["SealSub"])],
-                [Paragraph("EXAMINATION DIVISION", styles["SealSub"])],
-            ],
-            colWidths=[w_col * 0.76],
-        )
-        seal_inner.setStyle(
-            TableStyle([
-                ("BOX", (0, 0), (-1, -1), 0.8, self.COLOR_BORDER_FRAME),
-                ("BACKGROUND", (0, 0), (-1, -1), self.COLOR_BG_HEADER),
-                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("TOPPADDING", (0, 0), (-1, -1), 4),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-            ])
+        return (
+            '<table class="sig-tbl">'
+            "<tr>"
+            '<th width="33.3%">PREPARED &amp; CHECKED BY</th>'
+            '<th width="33.4%">INSTITUTIONAL SEAL</th>'
+            '<th width="33.3%">CONTROLLER OF EXAMINATIONS</th>'
+            "</tr>"
+            "<tr>"
+            f"<td><br/><br/>____________________________<br/><b>{html.escape(teacher_name)}</b><br/>Faculty Examiner / Scrutinizer<br/>Date: {now_date}</td>"
+            '<td><table class="seal-box"><tr><td><b>OFFICIAL BOARD SEAL</b></td></tr><tr><td>GOVT. RECOGNIZED</td></tr><tr><td>EXAMINATION DIVISION</td></tr></table></td>'
+            "<td><br/><br/>____________________________<br/><b>HEAD OF INSTITUTION</b><br/>Secretary / Principal<br/>Official Authority</td>"
+            "</tr>"
+            '<tr><td class="statutory-cell" colspan="3">'
+            "<b>IMPORTANT STATUTORY NOTICE:</b> This statement of marks is issued under the authority "
+            "of the Examination Regulations. Any alteration, erasure, or unauthorized tampering renders "
+            "this transcript completely null and void. Candidates must retain this document for official records."
+            "</td></tr></table>"
         )
 
-        data = [
-            [
-                Paragraph("<b>PREPARED &amp; CHECKED BY</b>", styles["SignTitle"]),
-                Paragraph("<b>INSTITUTIONAL SEAL</b>", styles["SignTitle"]),
-                Paragraph("<b>CONTROLLER OF EXAMINATIONS</b>", styles["SignTitle"]),
-            ],
-            [
-                Paragraph(
-                    f"<br/><br/><br/>____________________________<br/>"
-                    f"<b>{escape_pdf_text(teacher_name)}</b><br/>"
-                    f"Faculty Examiner / Scrutinizer<br/>"
-                    f"Date: {now_date}",
-                    styles["SignSub"],
-                ),
-                seal_inner,
-                Paragraph(
-                    "<br/><br/><br/>____________________________<br/>"
-                    "<b>HEAD OF INSTITUTION</b><br/>"
-                    "Secretary / Principal<br/>"
-                    "Official Authority",
-                    styles["SignSub"],
-                ),
-            ],
-            [
-                Paragraph(
-                    "<b>IMPORTANT STATUTORY NOTICE:</b> This statement of marks is issued under the authority "
-                    "of the Examination Regulations. Any alteration, erasure, or unauthorized tampering renders "
-                    "this transcript completely null and void. Candidates must retain this document for official records.",
-                    styles["StatutoryNotice"],
-                ),
-                "", "",
-            ],
-        ]
+    def generate(self) -> bytes:
+        fd, raw_tmp = tempfile.mkstemp(prefix="qgs_scorecard_raw_", suffix=".pdf")
+        os.close(fd)
+        fd2, out_tmp = tempfile.mkstemp(prefix="qgs_scorecard_out_", suffix=".pdf")
+        os.close(fd2)
+        writer = None
+        doc = None
+        try:
+            body_html = (
+                self._build_header_html()
+                + self._build_candidate_grid_html()
+                + self._build_summary_html()
+                + self._build_marks_table_html()
+                + self._build_legend_html()
+                + self._build_signatures_html()
+            )
+            full_html = (
+                f"<!DOCTYPE html><html><head><meta charset='utf-8'/>"
+                f"<style>{SCORECARD_CSS}</style></head><body>{body_html}</body></html>"
+            )
 
-        table = Table(data, colWidths=[w_col, w_col, w_col])
-        table.setStyle(
-            TableStyle([
-                ("BOX", (0, 0), (-1, -1), 0.75, self.COLOR_BORDER_FRAME),
-                ("LINEBEFORE", (1, 0), (1, 1), 0.5, self.COLOR_BORDER_GRID),
-                ("LINEBEFORE", (2, 0), (2, 1), 0.5, self.COLOR_BORDER_GRID),
-                ("SPAN", (0, 2), (-1, 2)),
-                ("BACKGROUND", (0, 0), (-1, 0), self.COLOR_BG_HEADER),
-                ("BACKGROUND", (0, 2), (-1, 2), colors.HexColor("#F1F5F9")),
-                ("LINEABOVE", (0, 2), (-1, 2), 0.5, self.COLOR_BORDER_FRAME),
-                ("TOPPADDING", (0, 0), (-1, -1), 3),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-                ("LEFTPADDING", (0, 0), (-1, -1), 4),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ])
-        )
-        return KeepTogether([table])
+            asset_dir = self._pdf_helper._ensure_asset_dir()
+            archive = pymupdf.Archive(asset_dir) if os.path.isdir(asset_dir) else None
+            story = pymupdf.Story(html=full_html, archive=archive) if archive else pymupdf.Story(html=full_html)
+
+            mediabox = pymupdf.paper_rect("a4")  # 595 x 842 pt
+            content_rect = pymupdf.Rect(38, 38, mediabox.width - 38, mediabox.height - 38)
+
+            writer = pymupdf.DocumentWriter(raw_tmp)
+            more = 1
+            while more:
+                dev = writer.begin_page(mediabox)
+                more, _ = story.place(content_rect)
+                story.draw(dev, pymupdf.Matrix(1, 1))
+                writer.end_page()
+            writer.close()
+            writer = None
+
+            doc = pymupdf.open(raw_tmp)
+            total_pages = len(doc)
+
+            hash_src = f"{self.attempt.id}:{self.student.id}:{self.attempt.score}:{self.attempt.submitted_at}"
+            v_hash = hashlib.sha256(hash_src.encode("utf-8")).hexdigest()[:12].upper()
+            school = getattr(self.paper, "school", None) or getattr(self.delivery.target_class, "school", None)
+            school_abbr = "".join(
+                w[0] for w in (school.name if school else "GSEB").split() if w.isalnum()
+            )[:5].upper()
+            footer_stamp = (
+                f"GOVERNMENT OF GUJARAT • {school_abbr} STATUTORY EXAMINATION RECORD • CERT. ID: {school_abbr}-{v_hash}"
+            )
+            paper_title = ExamPaperDocxService.clean_paper_title(
+                getattr(self.paper, "title", "STATEMENT OF MARKS"),
+                subjects=getattr(self.paper, "subjects", []),
+            ).upper()
+            hdr_left = f"{paper_title} — STATEMENT OF MARKS"[:68]
+            roll_str = f"Roll #{self.student.roll_number}" if getattr(self.student, "roll_number", None) else ""
+            hdr_right = f"{self.student.get_full_name() or self.student.username} {roll_str}".strip()
+
+            outer_m = 22.6  # ~8mm
+            inner_m = 27.2  # ~9.6mm
+
+            for p_idx, page in enumerate(doc):
+                w = page.rect.width
+                h = page.rect.height
+
+                # Authentic double state board border
+                page.draw_rect(
+                    pymupdf.Rect(outer_m, outer_m, w - outer_m, h - outer_m),
+                    color=(0.06, 0.09, 0.16),
+                    width=1.4,
+                )
+                page.draw_rect(
+                    pymupdf.Rect(inner_m, inner_m, w - inner_m, h - inner_m),
+                    color=(0.20, 0.25, 0.33),
+                    width=0.6,
+                )
+
+                # Running header (page 2 onwards)
+                if p_idx > 0:
+                    page.insert_text(
+                        pymupdf.Point(inner_m + 6, inner_m - 6),
+                        hdr_left,
+                        fontsize=7.2,
+                        color=(0.06, 0.09, 0.16),
+                    )
+                    page.insert_text(
+                        pymupdf.Point(w - inner_m - 6 - len(hdr_right) * 3.8, inner_m - 6),
+                        hdr_right,
+                        fontsize=7.2,
+                        color=(0.28, 0.33, 0.41),
+                    )
+
+                # Running footer (all pages)
+                page.insert_text(
+                    pymupdf.Point(inner_m + 6, h - inner_m + 11),
+                    footer_stamp,
+                    fontsize=6.5,
+                    color=(0.28, 0.33, 0.41),
+                )
+                page_str = f"Page {p_idx + 1} of {total_pages}"
+                page.insert_text(
+                    pymupdf.Point(w - inner_m - 6 - len(page_str) * 3.4, h - inner_m + 11),
+                    page_str,
+                    fontsize=6.5,
+                    color=(0.28, 0.33, 0.41),
+                )
+
+            try:
+                doc.subset_fonts()
+            except Exception:
+                pass
+
+            doc.save(out_tmp, garbage=4, deflate=True)
+            doc.close()
+            doc = None
+
+            with open(out_tmp, "rb") as f:
+                return f.read()
+        finally:
+            if writer is not None:
+                try:
+                    writer.close()
+                except Exception:
+                    pass
+            if doc is not None:
+                try:
+                    doc.close()
+                except Exception:
+                    pass
+            for path in (raw_tmp, out_tmp):
+                if os.path.exists(path):
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
+            self._pdf_helper.cleanup_assets()
+            gc.collect()
 
 
 def build_attempt_scorecard_pdf(attempt: Any) -> bytes:
     """Convenience helper function to generate the official scorecard PDF for an Attempt."""
     service = StudentScorecardPdfService(attempt=attempt)
     return service.generate()
-

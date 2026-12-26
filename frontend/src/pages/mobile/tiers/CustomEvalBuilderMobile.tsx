@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, Send, Trash2 } from 'lucide-react';
 import { CustomQuestionEditorForm } from '../../tiers/CustomQuestionEditorForm';
+import { MathText } from '../../../components/ui/MathText';
 import { useCustomEvalBuilder } from '../../tiers/useCustomEvalBuilder';
 
 export const CustomEvalBuilderMobile: React.FC = () => {
@@ -40,7 +41,7 @@ export const CustomEvalBuilderMobile: React.FC = () => {
             const sel = b.selectedBank.some((s) => s.question_text === item.question_text && s.source === item.source);
             return (
               <button key={idx} type="button" onClick={() => b.toggleBankQuestion(item)} className={`w-full text-left p-3.5 rounded-card border text-xs cursor-pointer ${sel ? 'border-forest bg-forest/5' : 'bg-surface border-border'}`}>
-                <p>{item.question_text}</p>
+                <div><MathText text={item.question_text || ''} as="div" /></div>
                 <p className="text-[10px] font-mono text-ink/50 mt-1">{item.marks}m · {item.tier_label || item.difficulty}</p>
               </button>
             );
@@ -59,13 +60,13 @@ export const CustomEvalBuilderMobile: React.FC = () => {
           <input value={b.title} onChange={(e) => b.setTitle(e.target.value)} placeholder="Paper title" className="w-full px-3 py-2.5 rounded-card border border-border bg-surface text-xs" />
           {b.selectedBank.map((q, i) => (
             <div key={`b_${i}`} className="flex items-center justify-between p-3 rounded-card bg-surface border border-border text-xs">
-              <span className="truncate flex-1">{q.question_text}</span>
+              <span className="line-clamp-2 flex-1 min-w-0"><MathText text={q.question_text || ''} as="span" /></span>
               <button type="button" onClick={() => b.toggleBankQuestion(q)} className="text-ember ml-2"><Trash2 className="w-3.5 h-3.5" /></button>
             </div>
           ))}
           {b.customQuestions.map((q) => (
             <div key={q.localId} className="flex items-center justify-between p-3 rounded-card bg-grape/10 text-xs">
-              <span className="truncate flex-1">{q.question_text}</span>
+              <span className="line-clamp-2 flex-1 min-w-0"><MathText text={q.question_text || ''} as="span" /></span>
               <button type="button" onClick={() => b.removeCustomQuestion(q.localId)} className="text-ember ml-2"><Trash2 className="w-3.5 h-3.5" /></button>
             </div>
           ))}

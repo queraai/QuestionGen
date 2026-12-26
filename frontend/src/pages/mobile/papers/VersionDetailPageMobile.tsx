@@ -341,7 +341,7 @@ export const VersionDetailPageMobile: React.FC = () => {
                     )}
 
                     <div className="text-xs text-ink leading-relaxed font-body">
-                      <MathText text={q.question_text} as="p" />
+                      <MathText text={q.question_text} as="div" />
                     </div>
 
                     {/* Diagram Display if attached */}

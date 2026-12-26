@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { CheckCircle2, Layers, PlusCircle, Send, Trash2 } from 'lucide-react';
 import { FRIENDLY_TIERS } from '../../api/tierRequests';
 import { CustomSelect } from '../../components/ui/custom-select';
+import { MathText } from '../../components/ui/MathText';
 import { CustomQuestionEditorForm } from './CustomQuestionEditorForm';
 import { useCustomEvalBuilder } from './useCustomEvalBuilder';
 
@@ -142,7 +143,7 @@ export const CustomEvalBuilderDesktop: React.FC = () => {
                         }`}
                       >
                         <div className="flex items-start justify-between gap-3">
-                          <p className="text-sm text-ink">{item.question_text}</p>
+                          <div className="text-sm text-ink flex-1 min-w-0"><MathText text={item.question_text || ''} as="div" /></div>
                           <span className={`shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-pill ${isSelected ? 'bg-forest text-white' : 'bg-bg text-ink/70'}`}>
                             {isSelected ? 'Added' : `+ ${item.marks}m`}
                           </span>
@@ -181,7 +182,7 @@ export const CustomEvalBuilderDesktop: React.FC = () => {
             {b.totalCount === 0 && <p className="text-xs text-ink/50 py-6 text-center">No questions added yet.</p>}
             {b.selectedBank.map((q, i) => (
               <div key={`b_${i}`} className="flex items-start justify-between gap-2 p-2.5 rounded-sm bg-bg/50 text-xs">
-                <p className="line-clamp-2 flex-1">{q.question_text}</p>
+                <div className="line-clamp-2 flex-1 min-w-0"><MathText text={q.question_text || ''} as="span" /></div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <span className="font-mono font-semibold">{q.marks}m</span>
                   <button type="button" onClick={() => b.toggleBankQuestion(q)} className="text-ember cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
@@ -191,7 +192,7 @@ export const CustomEvalBuilderDesktop: React.FC = () => {
             {b.customQuestions.map((q) => (
               <div key={q.localId} className="flex items-start justify-between gap-2 p-2.5 rounded-sm bg-grape/10 text-xs">
                 <div className="flex-1">
-                  <p className="line-clamp-2">{q.question_text}</p>
+                  <div className="line-clamp-2"><MathText text={q.question_text || ''} as="span" /></div>
                   <p className="text-[10px] font-mono text-grape mt-0.5">
                     {q.question_type}{q.diagram_url ? ' · With Visual' : ''}{q.save_to_bank ? ' · Saves to Bank' : ''}
                   </p>

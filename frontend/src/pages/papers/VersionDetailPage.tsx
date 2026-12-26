@@ -503,7 +503,7 @@ const VersionDetailPageDesktop: React.FC = () => {
                     )}
 
                     <div className="font-body text-sm font-medium text-ink leading-relaxed">
-                      <MathText text={q.question_text} as="p" />
+                      <MathText text={q.question_text} as="div" />
                     </div>
 
                     {/* Diagram Display if attached */}

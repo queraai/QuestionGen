@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { contentApi } from '../../api/content';
 import type { Question, QuestionPreview } from '../../types';
 import { CustomSelect } from '../ui/custom-select';
+import { MathText } from '../ui/MathText';
 
 interface QuestionReplaceModalProps {
   isOpen: boolean;
@@ -139,9 +140,9 @@ export const QuestionReplaceModal: React.FC<QuestionReplaceModalProps> = ({
           <span className="font-semibold text-amber-600 dark:text-amber-400 shrink-0 uppercase tracking-wider text-[10px]">
             Replacing:
           </span>
-          <p className="text-ink/80 line-clamp-2 italic font-serif">
-            "{targetQuestion.question_text}"
-          </p>
+          <div className="text-ink/80 line-clamp-2 italic font-serif">
+            &ldquo;<MathText text={targetQuestion.question_text || ''} as="span" />&rdquo;
+          </div>
         </div>
 
         {/* Filters and Search Bar */}
@@ -244,20 +245,20 @@ export const QuestionReplaceModal: React.FC<QuestionReplaceModalProps> = ({
                       )}
                     </div>
 
-                    <p className="text-sm font-serif text-ink leading-relaxed">
-                      {cand.question_text}
-                    </p>
+                    <div className="text-sm font-serif text-ink leading-relaxed">
+                      <MathText text={cand.question_text || ''} as="div" />
+                    </div>
 
                     {/* MCQ Options preview if present */}
                     {cand.question_type === 'MCQ' && cand.options && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 text-xs font-mono">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 text-xs">
                         {Object.entries(cand.options).map(([optKey, optVal]) => (
                           <div
                             key={optKey}
-                            className="px-2 py-1 rounded-sm bg-surface border border-border/60 text-ink/80 flex items-center gap-1.5 truncate"
+                            className="px-2 py-1 rounded-sm bg-surface border border-border/60 text-ink/80 flex items-baseline gap-1.5"
                           >
-                            <span className="font-bold text-ink">{optKey}.</span>
-                            <span className="truncate">{String(optVal)}</span>
+                            <span className="font-mono font-bold text-ink shrink-0">{optKey}.</span>
+                            <MathText text={String(optVal ?? '')} as="span" className="min-w-0 flex-1" />
                           </div>
                         ))}
                       </div>

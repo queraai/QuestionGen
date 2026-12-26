@@ -1841,13 +1841,56 @@ class ExamPaperDocxService:
         is_bold: bool = False,
         is_rtl: bool = False,
     ) -> None:
-        """Parse mixed text and LaTeX tokens into properly formatted runs."""
+        """Parse mixed text and LaTeX tokens into properly formatted runs using full sanitizer rules."""
         if not text:
             return
-        c = color or self.COLOR_PRIMARY
-        text_str = str(text)
+        from generation.services.latex_validator import sanitize_latex_text
 
-        tokens = re.split(r'(\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\$[^\$\n]+?\$|\\\([^\)]+?\\\))', text_str)
+        c = color or self.COLOR_PRIMARY
+        text_str = sanitize_latex_text(str(text))
+        # Strip raw internal diagram IDs like `fig_p30_vdiag_2`
+        text_str = re.sub(r"\s*\bfig_p\d+_[a-zA-Z0-9_]+\b\s*", " ", text_str)
+        text_str = re.sub(r" {2,}", " ", text_str)
+
+        def _emit_plain(chunk: str) -> None:
+            if not chunk:
+                return
+            # Support Markdown **bold** and plain-text inverse trig (sin^-1 .. cosec^-1)
+            for seg in re.split(r"(\*\*[^*]+?\*\*|\b(?:sin|cos|tan|cot|sec|cosec|csc)\^-1\b)", chunk, flags=re.IGNORECASE):
+                if not seg:
+                    continue
+                if seg.startswith("**") and seg.endswith("**") and len(seg) > 4:
+                    r = p.add_run(seg[2:-2])
+                    r.font.size = font_size
+                    r.font.color.rgb = c
+                    r.bold = True
+                    if is_rtl:
+                        self._set_run_rtl(r)
+                    continue
+                trig_m = re.match(r"^(sin|cos|tan|cot|sec|cosec|csc)\^-1$", seg, flags=re.IGNORECASE)
+                if trig_m:
+                    r_fn = p.add_run(trig_m.group(1))
+                    r_fn.font.size = font_size
+                    r_fn.font.color.rgb = c
+                    r_fn.bold = is_bold
+                    if is_rtl:
+                        self._set_run_rtl(r_fn)
+                    r_sup = p.add_run("-1")
+                    r_sup.font.size = Pt(font_size.pt * 0.85)
+                    r_sup.font.color.rgb = c
+                    r_sup.bold = is_bold
+                    r_sup.font.superscript = True
+                    if is_rtl:
+                        self._set_run_rtl(r_sup)
+                    continue
+                r = p.add_run(seg)
+                r.font.size = font_size
+                r.font.color.rgb = c
+                r.bold = is_bold
+                if is_rtl:
+                    self._set_run_rtl(r)
+
+        tokens = re.split(r'(\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\$[^\$]+?\$|\\\([\s\S]*?\\\))', text_str)
         for token in tokens:
             if not token:
                 continue
@@ -1858,15 +1901,10 @@ class ExamPaperDocxService:
 
             if is_disp or is_inline:
                 self._add_single_math_token_runs(p, token, font_size, c, is_bold=is_bold, is_rtl=is_rtl)
-            elif "\\" in token and re.search(r'\\[a-zA-Z]{2,}', token):
+            elif ("\\" in token and re.search(r'\\[a-zA-Z]{2,}', token)) or re.search(r'[a-zA-Z0-9\)](\^\{[^}]+\}|_\{[^}]+\})', token):
                 self._add_single_math_token_runs(p, token, font_size, c, is_bold=is_bold, is_rtl=is_rtl)
             else:
-                r = p.add_run(token)
-                r.font.size = font_size
-                r.font.color.rgb = c
-                r.bold = is_bold
-                if is_rtl:
-                    self._set_run_rtl(r)
+                _emit_plain(token)
 
     def _render_question_content(
         self,

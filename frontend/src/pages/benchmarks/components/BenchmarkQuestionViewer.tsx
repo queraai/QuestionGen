@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Check, FileText, Code, Sparkles, AlertCircle, Clock, Zap, HardDrive, CheckCircle2 } from 'lucide-react';
 import type { BenchmarkRunItem, BenchmarkQuestion } from '../../../api/benchmarks';
+import { MathText } from '../../../components/ui/MathText';
 
 interface BenchmarkQuestionViewerProps {
   run: BenchmarkRunItem | null;
@@ -153,9 +154,9 @@ export const BenchmarkQuestionViewer: React.FC<BenchmarkQuestionViewerProps> = (
                         )}
                       </div>
 
-                      <p className="font-body text-sm text-ink leading-relaxed font-medium">
-                        {qText}
-                      </p>
+                      <div className="font-body text-sm text-ink leading-relaxed font-medium">
+                        <MathText text={String(qText)} as="div" />
+                      </div>
 
                       {/* MCQ Options Rendering */}
                       {options && (
@@ -171,7 +172,7 @@ export const BenchmarkQuestionViewer: React.FC<BenchmarkQuestionViewerProps> = (
                                     : 'bg-surface-muted/40 border-border text-ink/80'
                                 }`}
                               >
-                                <span>{optStr}</span>
+                                <MathText text={String(optStr)} as="span" />
                                 {correctAns && optStr.includes(correctAns) && (
                                   <Check className="w-3.5 h-3.5 text-forest shrink-0" />
                                 )}
@@ -200,7 +201,7 @@ export const BenchmarkQuestionViewer: React.FC<BenchmarkQuestionViewerProps> = (
                                     }`}>
                                       {optKey}
                                     </span>
-                                    <span>{String(optVal)}</span>
+                                    <MathText text={String(optVal)} as="span" />
                                   </div>
                                   {isCorrect && (
                                     <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-forest">
@@ -221,7 +222,9 @@ export const BenchmarkQuestionViewer: React.FC<BenchmarkQuestionViewerProps> = (
                             <span className="text-[10px] font-mono uppercase text-ink/50 font-bold block">
                               Model Solution / Key Points:
                             </span>
-                            <p className="text-ink/90 leading-relaxed">{correctAns}</p>
+                            <div className="text-ink/90 leading-relaxed">
+                              <MathText text={typeof correctAns === 'object' ? JSON.stringify(correctAns) : String(correctAns)} as="div" />
+                            </div>
                           </div>
                         </div>
                       )}

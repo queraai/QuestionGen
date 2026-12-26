@@ -2,6 +2,7 @@ import React from 'react';
 import { DEOSubmissionsView } from '../../../components/qbm/DEOSubmissionsView';
 import { ValidatorQueueView } from '../../../components/qbm/ValidatorQueueView';
 import { ValidationStatusBadge } from '../../../components/qbm/ValidationStatusBadge';
+import { MathText } from '../../../components/ui/MathText';
 import { ValidationHistoryDrawer } from '../../../components/qbm/ValidationHistoryDrawer';
 import { SearchableSubjectSelect } from '../../../components/ui/searchable-subject-select';
 import { SearchableSelect } from '../../../components/ui/searchable-select';
@@ -232,7 +233,7 @@ export const QBMDashboardTablet: React.FC<QBMDashboardProps> = ({ initialTab }) 
                       <span className="px-1.5 py-0.5 text-[10px] font-mono rounded-pill bg-surface-muted text-ink/70 border border-border">{q.marks}m</span>
                       <span className={`px-1.5 py-0.5 text-[10px] font-mono rounded-pill ${q.difficulty === 'EASY' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : q.difficulty === 'MEDIUM' ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}`}>{q.difficulty}</span>
                     </div>
-                    <p className="text-xs text-ink font-medium line-clamp-3 leading-relaxed flex-1">{q.question_text}</p>
+                    <div className="text-xs text-ink font-medium line-clamp-3 leading-relaxed flex-1"><MathText text={q.question_text || ''} as="div" /></div>
                     <div className="flex items-center justify-between text-[11px] text-ink/60 pt-2 border-t border-border/60 mt-auto">
                       <span className="truncate">{q.topic_name || 'General Topic'}</span>
                       <span className="font-heading font-semibold text-forest flex items-center gap-0.5 shrink-0">View <ChevronRight className="w-3 h-3" /></span>
@@ -558,16 +559,16 @@ export const QBMDashboardTablet: React.FC<QBMDashboardProps> = ({ initialTab }) 
               <p className="text-sm text-ink/60">By: <strong className="text-ink">{selectedQuestion.created_by_name || 'System'}</strong> • {selectedQuestion.school_name || 'Global Bank'}</p>
               <div>
                 <span className="text-xs font-mono text-ink/50 uppercase tracking-wider">Question</span>
-                <p className="mt-1 text-sm text-ink font-medium leading-relaxed bg-bg p-4 rounded-card border border-border">{selectedQuestion.question_text}</p>
+                <div className="mt-1 text-sm text-ink font-medium leading-relaxed bg-bg p-4 rounded-card border border-border"><MathText text={selectedQuestion.question_text || ''} as="div" /></div>
               </div>
               {selectedQuestion.options && (
                 <div>
                   <span className="text-xs font-mono text-ink/50 uppercase tracking-wider">Answer Choices</span>
                   <div className="mt-2 space-y-2">
                     {Object.entries(selectedQuestion.options).map(([k, v]) => (
-                      <div key={k} className={`p-3 rounded-card text-sm border flex items-center gap-3 ${selectedQuestion.correct_answer === k ? 'border-forest bg-forest/5 text-forest font-semibold' : 'border-border bg-surface text-ink'}`}>
+                      <div key={k} className={`p-3 rounded-card text-sm border flex items-baseline gap-3 ${selectedQuestion.correct_answer === k ? 'border-forest bg-forest/5 text-forest font-semibold' : 'border-border bg-surface text-ink'}`}>
                         <span className="w-6 h-6 rounded-full bg-surface-muted border border-border text-xs font-mono font-bold flex items-center justify-center shrink-0">{k}</span>
-                        <span>{String(v)}</span>
+                        <MathText text={String(v ?? '')} as="span" className="min-w-0 flex-1" />
                       </div>
                     ))}
                   </div>
@@ -575,12 +576,12 @@ export const QBMDashboardTablet: React.FC<QBMDashboardProps> = ({ initialTab }) 
               )}
               <div>
                 <span className="text-xs font-mono text-ink/50 uppercase tracking-wider">Correct Answer</span>
-                <div className="mt-1 p-3 rounded-card border border-border bg-bg text-sm font-mono font-bold text-forest">{selectedQuestion.correct_answer}</div>
+                <div className="mt-1 p-3 rounded-card border border-border bg-bg text-sm font-medium text-forest"><MathText text={typeof selectedQuestion.correct_answer === 'object' ? JSON.stringify(selectedQuestion.correct_answer) : String(selectedQuestion.correct_answer ?? '')} as="div" /></div>
               </div>
               {selectedQuestion.explanation && (
                 <div>
                   <span className="text-xs font-mono text-ink/50 uppercase tracking-wider">Explanation</span>
-                  <p className="mt-1 p-3 rounded-card border border-border bg-bg text-sm text-ink/80 leading-relaxed">{selectedQuestion.explanation}</p>
+                  <div className="mt-1 p-3 rounded-card border border-border bg-bg text-sm text-ink/80 leading-relaxed"><MathText text={selectedQuestion.explanation} as="div" /></div>
                 </div>
               )}
               <div className="border-t border-border pt-4 space-y-3">
@@ -598,8 +599,8 @@ export const QBMDashboardTablet: React.FC<QBMDashboardProps> = ({ initialTab }) 
                           <span className="font-heading font-bold text-ink">{v.variant_type_display || v.variant_type}</span>
                           <span className="font-mono text-forest font-semibold">{v.marks}m</span>
                         </div>
-                        <p className="text-xs text-ink font-medium leading-relaxed">{v.question_text}</p>
-                        <div className="text-xs text-ink/70 pt-1.5 border-t border-border/50"><strong>Answer:</strong> {v.correct_answer}</div>
+                        <div className="text-xs text-ink font-medium leading-relaxed"><MathText text={v.question_text || ''} as="div" /></div>
+                        <div className="text-xs text-ink/70 pt-1.5 border-t border-border/50"><strong>Answer:</strong> <MathText text={String(v.correct_answer ?? '')} as="span" /></div>
                       </div>
                     ))}
                   </div>
